@@ -1067,13 +1067,10 @@ async function resolveAntigravityInvokeRecord(
     readonly childSessionId?: string | null | undefined;
     readonly launch: BatchLaunch;
     readonly siblings: ReadonlyArray<BatchLaunch & { readonly nativeTaskId: string }>;
+    readonly cache?: AntigravityChildRecordCache | undefined;
   },
 ): Promise<InvokeRecord | undefined> {
-  const detached = await findDetachedInvokeRecord(
-    profileRoot,
-    input.rootSessionId,
-    input.nativeTaskId,
-  );
+  const detached = await findDetachedInvokeRecord(profileRoot, input);
   if (detached !== undefined) return detached;
   if (input.childSessionId != null && NATIVE_ID.test(input.childSessionId)) {
     return {
@@ -1127,6 +1124,7 @@ export const readAntigravitySubagentTranscript = Effect.fn("readAntigravitySubag
     readonly launch: BatchLaunch;
     readonly siblings: ReadonlyArray<BatchLaunch & { readonly nativeTaskId: string }>;
     readonly finalize?: boolean | undefined;
+    readonly cache?: AntigravityChildRecordCache | undefined;
   }): Effect.fn.Return<SubagentTranscript> {
     if (!NATIVE_ID.test(input.rootSessionId)) return { entries: [] };
     const read = async (): Promise<SubagentTranscript> => {
@@ -1279,37 +1277,98 @@ const decodeDetachedSubagent = Schema.decodeUnknownOption(
   ),
 );
 
-/** Reads one direct file inside an already-verified managed directory without following links. */
-async function readManagedChildFile(
+type ChildMessage = Option.Option.Value<ReturnType<typeof decodeChildMessage>>;
+type DetachedSubagent = Option.Option.Value<ReturnType<typeof decodeDetachedSubagent>>;
+
+const PARSED_FILES_BYTE_CAP = 8 * 1024 * 1024;
+const PARSED_FILE_OVERHEAD_BYTES = 1024;
+// A rewrite within one timestamp tick leaves the same stat. FAT's two seconds is the coarsest tick.
+const SETTLED_FILE_MS = 2_000;
+
+/** Decoded files, each valid only while a fresh `lstat` of its path still matches. */
+class ParsedFiles<A> {
+  private readonly files = new Map<
+    string,
+    { readonly info: NodeFS.BigIntStats; readonly value: A }
+  >();
+  private bytes = 0;
+
+  get(filePath: string, info: NodeFS.BigIntStats): Option.Option<A> {
+    const file = this.files.get(filePath);
+    return file !== undefined &&
+      file.info.dev === info.dev &&
+      file.info.ino === info.ino &&
+      file.info.size === info.size &&
+      file.info.mtimeNs === info.mtimeNs &&
+      file.info.ctimeNs === info.ctimeNs
+      ? Option.some(file.value)
+      : Option.none();
+  }
+
+  /** At the cap new files stay uncached: evicting would drop every entry of a cyclic scan. */
+  set(filePath: string, info: NodeFS.BigIntStats, value: A) {
+    this.delete(filePath);
+    const cost = Number(info.size) + PARSED_FILE_OVERHEAD_BYTES;
+    if (this.bytes + cost > PARSED_FILES_BYTE_CAP) return;
+    this.files.set(filePath, { info, value });
+    this.bytes += cost;
+  }
+
+  delete(filePath: string) {
+    const file = this.files.get(filePath);
+    if (file === undefined) return;
+    this.files.delete(filePath);
+    this.bytes -= Number(file.info.size) + PARSED_FILE_OVERHEAD_BYTES;
+  }
+}
+
+/** One session's decoded inbox messages and subagent records. */
+export const makeAntigravityChildRecordCache = () => ({
+  messages: new ParsedFiles<ChildMessage>(),
+  subagents: new ParsedFiles<DetachedSubagent>(),
+});
+export type AntigravityChildRecordCache = ReturnType<typeof makeAntigravityChildRecordCache>;
+
+/** Decodes one direct file inside an already-verified managed directory without following links. */
+async function readManagedChildFile<A>(
   directoryPath: string,
   name: string,
-  maxBytes = MAX_STEP_BYTES,
-): Promise<string | undefined> {
+  decode: (contents: string) => Option.Option<A>,
+  parsed?: ParsedFiles<A>,
+): Promise<Option.Option<A>> {
   const filePath = NodePath.join(directoryPath, name);
-  const info = await NodeFSP.lstat(filePath).catch(() => undefined);
-  if (info === undefined || info.isSymbolicLink() || !info.isFile() || info.size > maxBytes) {
-    return undefined;
+  const info = await NodeFSP.lstat(filePath, { bigint: true }).catch(() => undefined);
+  if (info === undefined || info.isSymbolicLink() || !info.isFile() || info.size > MAX_STEP_BYTES) {
+    return Option.none();
   }
+  const known = parsed?.get(filePath, info) ?? Option.none();
+  if (Option.isSome(known)) return known;
   const handle = await NodeFSP.open(
     filePath,
     NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0),
   ).catch(() => undefined);
-  if (handle === undefined) return undefined;
+  if (handle === undefined) return Option.none();
   try {
-    const stat = await handle.stat().catch(() => undefined);
-    if (stat === undefined || !stat.isFile() || stat.size > maxBytes) return undefined;
-    return await handle.readFile("utf8").catch(() => undefined);
+    const openedAt = DateTime.toEpochMillis(DateTime.nowUnsafe());
+    const stat = await handle.stat({ bigint: true }).catch(() => undefined);
+    if (stat === undefined || !stat.isFile() || stat.size > MAX_STEP_BYTES) return Option.none();
+    const contents = await handle.readFile("utf8").catch(() => undefined);
+    if (contents === undefined) return Option.none();
+    const decoded = decode(contents);
+    if (Option.isSome(decoded) && openedAt - Number(stat.ctimeMs) > SETTLED_FILE_MS) {
+      parsed?.set(filePath, stat, decoded.value);
+    }
+    return decoded;
   } finally {
     await handle.close();
   }
 }
 
-type ChildMessage = Option.Option.Value<ReturnType<typeof decodeChildMessage>>;
-
 /** Streams a conversation's inbox in bounded batches. Throws past a bound or on an unreadable file. */
 async function forEachInboxMessage(
   profileRoot: string,
   conversationId: string,
+  cache: AntigravityChildRecordCache | undefined,
   onMessage: (message: ChildMessage) => void,
 ): Promise<void> {
   const directory = ["antigravity-acp", "brain", conversationId, ".system_generated", "messages"];
@@ -1322,11 +1381,13 @@ async function forEachInboxMessage(
   if (names.length > MAX_MESSAGE_FILES) throw new Error("Too many messages");
   for (let offset = 0; offset < names.length; offset += INBOX_READ_CONCURRENCY) {
     const batch = await Promise.all(
-      names.slice(offset, offset + INBOX_READ_CONCURRENCY).map(async (name) => {
-        const raw = await readManagedChildFile(inbox.path, name);
-        if (raw === undefined) throw new Error("Unreadable");
-        return Option.getOrThrow(decodeChildMessage(raw));
-      }),
+      names
+        .slice(offset, offset + INBOX_READ_CONCURRENCY)
+        .map(async (name) =>
+          Option.getOrThrow(
+            await readManagedChildFile(inbox.path, name, decodeChildMessage, cache?.messages),
+          ),
+        ),
     );
     for (const message of batch) {
       onMessage(message);
@@ -1338,9 +1399,10 @@ async function forEachInboxMessage(
 async function readInbox(
   profileRoot: string,
   conversationId: string,
+  cache: AntigravityChildRecordCache | undefined,
 ): Promise<ReadonlyArray<ChildMessage>> {
   const messages: Array<ChildMessage> = [];
-  await forEachInboxMessage(profileRoot, conversationId, (message) => {
+  await forEachInboxMessage(profileRoot, conversationId, cache, (message) => {
     messages.push(message);
   });
   return messages;
@@ -1397,10 +1459,14 @@ const isStopNotice = (message: ChildMessage) =>
  * Latest report per child in the parent's inbox (an undated report counts as the latest), and
  * when agy last told the parent that it stopped all of its subagents.
  */
-async function readParentInbox(profileRoot: string, rootSessionId: string) {
+async function readParentInbox(
+  profileRoot: string,
+  rootSessionId: string,
+  cache: AntigravityChildRecordCache | undefined,
+) {
   const reported = new Map<string | undefined, number>();
   let stoppedAt: number | undefined;
-  await forEachInboxMessage(profileRoot, rootSessionId, (message) => {
+  await forEachInboxMessage(profileRoot, rootSessionId, cache, (message) => {
     // A child that ends its turn without send_message is reported by the runtime's
     // "has gone idle" notice, which names the child only in its metadata.
     const childId =
@@ -1415,9 +1481,13 @@ async function readParentInbox(profileRoot: string, rootSessionId: string) {
 
 type ParentInbox = Awaited<ReturnType<typeof readParentInbox>>;
 
-function parentInboxReader(profileRoot: string, rootSessionId: string) {
+function parentInboxReader(
+  profileRoot: string,
+  rootSessionId: string,
+  cache: AntigravityChildRecordCache | undefined,
+) {
   let inbox: Promise<ParentInbox | null> | undefined;
-  return () => (inbox ??= readParentInbox(profileRoot, rootSessionId).catch(() => null));
+  return () => (inbox ??= readParentInbox(profileRoot, rootSessionId, cache).catch(() => null));
 }
 
 /**
@@ -1448,6 +1518,7 @@ const MAX_DESCENDANT_DEPTH = 4;
 async function hasDescendantAtWork(
   profileRoot: string,
   ancestorIds: ReadonlyArray<string>,
+  cache: AntigravityChildRecordCache | undefined,
   depth = 0,
 ): Promise<boolean> {
   if (depth >= MAX_DESCENDANT_DEPTH) return false;
@@ -1457,15 +1528,15 @@ async function hasDescendantAtWork(
   if (childIds === undefined || childIds.length === 0) return false;
   let parent: ParentInbox | undefined;
   for (const childId of childIds) {
-    const record = await readDetachedSubagent(profileRoot, parentId, childId);
+    const record = await readDetachedSubagent(profileRoot, parentId, childId, cache);
     if (record === undefined || record.state === "SUBAGENT_STATE_KILLED") continue;
-    parent ??= await readParentInbox(profileRoot, parentId).catch(() => undefined);
+    parent ??= await readParentInbox(profileRoot, parentId, cache).catch(() => undefined);
     if (parent === undefined) return false;
-    const childInbox = await readInbox(profileRoot, childId).catch(() => undefined);
+    const childInbox = await readInbox(profileRoot, childId, cache).catch(() => undefined);
     if (childInbox === undefined) continue;
     const working =
       instructedSinceReport(parent.reported, childId, childInbox, ancestorIds) ||
-      (await hasDescendantAtWork(profileRoot, [...ancestorIds, childId], depth + 1));
+      (await hasDescendantAtWork(profileRoot, [...ancestorIds, childId], cache, depth + 1));
     if (working && !(await stoppedByNotice(profileRoot, childId, childInbox, parent.stoppedAt))) {
       return true;
     }
@@ -1616,23 +1687,27 @@ async function readDiskSwarmMembersByConversationId(
   return byConversation;
 }
 
-async function readDetachedSubagent(profileRoot: string, rootSessionId: string, childId: string) {
+async function readDetachedSubagent(
+  profileRoot: string,
+  rootSessionId: string,
+  childId: string,
+  cache: AntigravityChildRecordCache | undefined,
+) {
+  const name = `${childId}.json`;
   const file = await antigravityManagedPath(
     profileRoot,
-    [
-      "antigravity-acp",
-      "brain",
-      rootSessionId,
-      ".system_generated",
-      "subagents",
-      `${childId}.json`,
-    ],
+    ["antigravity-acp", "brain", rootSessionId, ".system_generated", "subagents", name],
     "file",
   );
-  if (file === undefined || file.info.size > MAX_STEP_BYTES) return undefined;
-  const contents = await NodeFSP.readFile(file.path, "utf8").catch(() => undefined);
-  if (contents === undefined) return undefined;
-  const record = Option.getOrUndefined(decodeDetachedSubagent(contents));
+  if (file === undefined) return undefined;
+  const record = Option.getOrUndefined(
+    await readManagedChildFile(
+      NodePath.dirname(file.path),
+      name,
+      decodeDetachedSubagent,
+      cache?.subagents,
+    ),
+  );
   return record !== undefined &&
     (record.conversationId === undefined || record.conversationId === childId)
     ? record
@@ -1645,21 +1720,29 @@ async function readDetachedSubagent(profileRoot: string, rootSessionId: string, 
  */
 async function findDetachedInvokeRecord(
   profileRoot: string,
-  rootSessionId: string,
-  nativeTaskId: string,
+  input: {
+    readonly rootSessionId: string;
+    readonly nativeTaskId: string;
+    readonly childSessionId?: string | null | undefined;
+    readonly cache?: AntigravityChildRecordCache | undefined;
+  },
 ): Promise<InvokeRecord | undefined> {
+  const { rootSessionId, nativeTaskId, cache } = input;
   const childIds = await listDetachedChildIds(profileRoot, rootSessionId);
   if (childIds === undefined || childIds.length === 0) return undefined;
-  const matches: Array<InvokeRecord & { readonly isSwarm: boolean }> = [];
-  for (const childId of childIds) {
-    const messages = await readInbox(profileRoot, childId).catch(() => undefined);
+  const known = input.childSessionId;
+  const matches: Array<InvokeRecord & { readonly isSwarm: boolean; readonly order: number }> = [];
+  for (const childId of [...childIds].sort(
+    (left, right) => Number(right === known) - Number(left === known),
+  )) {
+    const messages = await readInbox(profileRoot, childId, cache).catch(() => undefined);
     // An unreadable or oversized sibling inbox could also claim this id, so uniqueness is unproven.
     if (messages === undefined) return undefined;
     const launchMessage = messages.find(
       (message) => detachedLaunchCall(message, rootSessionId)?.id === nativeTaskId,
     );
     if (launchMessage === undefined) continue;
-    const subagent = await readDetachedSubagent(profileRoot, rootSessionId, childId);
+    const subagent = await readDetachedSubagent(profileRoot, rootSessionId, childId, cache);
     if (subagent === undefined) return undefined;
     const call = launchMessage.sourceMetadata?.tool?.toolCall;
     const isSwarm = call?.name === "swarm";
@@ -1679,6 +1762,7 @@ async function findDetachedInvokeRecord(
         : argLaunches?.[0];
     matches.push({
       isSwarm,
+      order: childIds.indexOf(childId),
       toolCallId: nativeTaskId,
       launches: [
         matchedLaunch ?? {
@@ -1688,15 +1772,18 @@ async function findDetachedInvokeRecord(
       ],
       children: [{ conversationId: childId }],
     });
+    // Only a swarm or batch call can own more children than the one the caller already proved.
+    if (childId === known && !isSwarm && argLaunches?.length === 1) return matches[0];
   }
   if (matches.length === 1) {
     return matches[0];
   }
   if (matches.length > 1 && matches.every((entry) => entry.isSwarm)) {
-    const ordered = [...matches].sort((left, right) =>
-      (left.launches[0]?.role ?? "").localeCompare(right.launches[0]?.role ?? "", undefined, {
-        numeric: true,
-      }),
+    const ordered = [...matches].sort(
+      (left, right) =>
+        (left.launches[0]?.role ?? "").localeCompare(right.launches[0]?.role ?? "", undefined, {
+          numeric: true,
+        }) || left.order - right.order,
     );
     return {
       toolCallId: nativeTaskId,
@@ -1739,9 +1826,7 @@ async function readUnreadWakingInboxMessage(
   if (messageNames.length > MAX_INBOX_DIRECTORY_FILES) return undefined;
   let readReceipts: Readonly<Record<string, boolean>> = {};
   if (entries.includes("read.json")) {
-    const rawReceipts = await readManagedChildFile(inbox.path, "read.json");
-    if (rawReceipts === undefined) return undefined;
-    const decodedReceipts = decodeReadReceipts(rawReceipts);
+    const decodedReceipts = await readManagedChildFile(inbox.path, "read.json", decodeReadReceipts);
     if (Option.isNone(decodedReceipts)) return undefined;
     readReceipts = decodedReceipts.value;
   }
@@ -1750,8 +1835,7 @@ async function readUnreadWakingInboxMessage(
   if (unreadNames.length > MAX_MESSAGE_FILES) return undefined;
   let unreadable = false;
   for (const name of unreadNames) {
-    const raw = await readManagedChildFile(inbox.path, name);
-    const decoded = raw === undefined ? Option.none() : decodeInboxPriorityMessage(raw);
+    const decoded = await readManagedChildFile(inbox.path, name, decodeInboxPriorityMessage);
     if (Option.isNone(decoded)) {
       unreadable = true;
       continue;
@@ -1855,13 +1939,15 @@ async function stoppedSwarmWorker(
   profileRoot: string,
   childId: string,
   getParent: () => Promise<ParentInbox | null>,
+  cache: AntigravityChildRecordCache | undefined,
   childInbox?: ReadonlyArray<ChildMessage>,
 ) {
   const step = await readLastTranscriptLine(profileRoot, childId).catch(() => undefined);
   if (step?.type !== "PLANNER_RESPONSE" || step.status !== "CANCELED") return false;
   const stoppedAt = (await getParent())?.stoppedAt;
   if (stoppedAt === undefined) return false;
-  const messages = childInbox ?? (await readInbox(profileRoot, childId).catch(() => undefined));
+  const messages =
+    childInbox ?? (await readInbox(profileRoot, childId, cache).catch(() => undefined));
   return messages !== undefined && stoppedByNotice(profileRoot, childId, messages, stoppedAt, step);
 }
 
@@ -1966,6 +2052,7 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
     readonly childSessionIds?: ReadonlyMap<string, ReadonlyArray<string>>;
     readonly parkedChildrenOnly?: boolean;
     readonly parkedTaskIds?: ReadonlyArray<string>;
+    readonly cache?: AntigravityChildRecordCache | undefined;
   }) {
     const nothing: AntigravityChildrenAtWork = { atWork: [], parked: [], ended: [] };
     if (!NATIVE_ID.test(input.rootSessionId) || input.toolCallIds.length === 0) return nothing;
@@ -2024,7 +2111,9 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
         const direct = directTaskIds(childId);
         if (!input.parkedChildrenOnly && direct.length === 0 && launchLookups > 0) {
           launchLookups -= 1;
-          direct.push(...launchTaskIds(await readInbox(profileRoot, childId).catch(() => [])));
+          direct.push(
+            ...launchTaskIds(await readInbox(profileRoot, childId, input.cache).catch(() => [])),
+          );
         }
         for (const taskId of direct) ended.add(taskId);
       };
@@ -2045,7 +2134,7 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
       for (const convId of detachedChildIds ?? []) {
         childIds.add(convId);
       }
-      const getParent = parentInboxReader(profileRoot, input.rootSessionId);
+      const getParent = parentInboxReader(profileRoot, input.rootSessionId, input.cache);
       const atWork = new Set<string>();
       const parked = new Set<string>();
       for (const childId of childIds) {
@@ -2054,10 +2143,16 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
         if (swarmMember !== undefined && !swarmMember.parked && !swarmMember.working) continue;
         const matched = swarmMember?.parked === true ? parked : atWork;
         // `manage_subagents` kill only marks the record; a killed child never reports.
-        const subagent = await readDetachedSubagent(profileRoot, input.rootSessionId, childId);
+        const subagent = await readDetachedSubagent(
+          profileRoot,
+          input.rootSessionId,
+          childId,
+          input.cache,
+        );
         if (
           subagent?.state === "SUBAGENT_STATE_KILLED" ||
-          (swarmMember?.working && (await stoppedSwarmWorker(profileRoot, childId, getParent)))
+          (swarmMember?.working &&
+            (await stoppedSwarmWorker(profileRoot, childId, getParent, input.cache)))
         ) {
           await markEnded(childId);
           continue;
@@ -2076,21 +2171,25 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
           const { reported, stoppedAt } = parentInbox;
           if (reported.has(childId)) {
             try {
-              childMessages = await readInbox(profileRoot, childId);
+              childMessages = await readInbox(profileRoot, childId, input.cache);
             } catch {
               continue;
             }
             if (
               !instructedSinceReport(reported, childId, childMessages, [input.rootSessionId]) &&
-              !(await hasDescendantAtWork(profileRoot, [input.rootSessionId, childId]).catch(
-                () => false,
-              ))
+              !(await hasDescendantAtWork(
+                profileRoot,
+                [input.rootSessionId, childId],
+                input.cache,
+              ).catch(() => false))
             ) {
               continue;
             }
           }
           if (stoppedAt !== undefined) {
-            childMessages ??= await readInbox(profileRoot, childId).catch(() => undefined);
+            childMessages ??= await readInbox(profileRoot, childId, input.cache).catch(
+              () => undefined,
+            );
             if (
               childMessages !== undefined &&
               (await stoppedByNotice(profileRoot, childId, childMessages, stoppedAt))
@@ -2106,7 +2205,7 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
         if (swarmMember !== undefined && direct.length > 0) continue;
         if (childMessages === undefined) {
           try {
-            childMessages = await readInbox(profileRoot, childId);
+            childMessages = await readInbox(profileRoot, childId, input.cache);
           } catch {
             continue;
           }
@@ -2151,7 +2250,11 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
  */
 export const readAntigravityDetachedChildrenAtWork = Effect.fn(
   "readAntigravityDetachedChildrenAtWork",
-)(function* (input: { readonly profileDirectory: string; readonly rootSessionId: string }) {
+)(function* (input: {
+  readonly profileDirectory: string;
+  readonly rootSessionId: string;
+  readonly cache?: AntigravityChildRecordCache | undefined;
+}) {
   if (!NATIVE_ID.test(input.rootSessionId)) return [];
   const read = async () => {
     const children: Array<{
@@ -2170,14 +2273,19 @@ export const readAntigravityDetachedChildrenAtWork = Effect.fn(
       input.rootSessionId,
     );
     const launchIds = new Map<string, (typeof children)[number]>();
-    const getParent = parentInboxReader(profileRoot, input.rootSessionId);
+    const getParent = parentInboxReader(profileRoot, input.rootSessionId, input.cache);
     for (const childId of childIds) {
-      const record = await readDetachedSubagent(profileRoot, input.rootSessionId, childId);
+      const record = await readDetachedSubagent(
+        profileRoot,
+        input.rootSessionId,
+        childId,
+        input.cache,
+      );
       if (record === undefined || record.state === "SUBAGENT_STATE_KILLED") continue;
       const swarmMember = swarmMembers.get(childId);
       if (swarmMember?.killed || swarmMember?.stopped) continue;
       if (swarmMember !== undefined && !swarmMember.parked && !swarmMember.working) continue;
-      const childInbox = await readInbox(profileRoot, childId).catch(() => undefined);
+      const childInbox = await readInbox(profileRoot, childId, input.cache).catch(() => undefined);
       if (childInbox === undefined) continue;
       // Board posts are not completion notices. The roster decides for swarm workers.
       if (swarmMember === undefined) {
@@ -2185,15 +2293,17 @@ export const readAntigravityDetachedChildrenAtWork = Effect.fn(
         if (parent === null) continue;
         if (
           !instructedSinceReport(parent.reported, childId, childInbox, [input.rootSessionId]) &&
-          !(await hasDescendantAtWork(profileRoot, [input.rootSessionId, childId]).catch(
-            () => false,
-          ))
+          !(await hasDescendantAtWork(
+            profileRoot,
+            [input.rootSessionId, childId],
+            input.cache,
+          ).catch(() => false))
         )
           continue;
         if (await stoppedByNotice(profileRoot, childId, childInbox, parent.stoppedAt)) continue;
       } else if (
         swarmMember.working &&
-        (await stoppedSwarmWorker(profileRoot, childId, getParent, childInbox))
+        (await stoppedSwarmWorker(profileRoot, childId, getParent, input.cache, childInbox))
       ) {
         continue;
       }
@@ -2363,7 +2473,12 @@ export const readAntigravityPromptBackgroundActivity = Effect.fn(
     if (memberIds.length === 0 || memberIds.length > MAX_DETACHED_CHILDREN) return undefined;
     const transcripts: Array<[string, WorkerTranscriptProgress]> = [];
     for (const conversationId of memberIds) {
-      const subagent = await readDetachedSubagent(profileRoot, input.rootSessionId, conversationId);
+      const subagent = await readDetachedSubagent(
+        profileRoot,
+        input.rootSessionId,
+        conversationId,
+        undefined,
+      );
       if (subagent?.state === "SUBAGENT_STATE_KILLED") continue;
       const transcript = await readWorkerTranscriptProgress(
         profileRoot,

@@ -35,6 +35,8 @@ import {
   ANTIGRAVITY_SUBAGENT_BATCH_TITLE,
   antigravitySubagentLaunches,
   describeAntigravitySubagentLaunches,
+  makeAntigravityChildRecordCache,
+  type AntigravityChildRecordCache,
   readAntigravityChildrenAtWork,
   readAntigravityDetachedChildrenAtWork,
   readAntigravityExecutedModel,
@@ -190,6 +192,7 @@ export function makeAntigravityAcpAdapterFlavor(
   options: AntigravityAdapterOptions & AntigravityFlavorServices,
 ): AcpAdapterFlavor {
   const { profileDirectory } = options;
+  const childRecordCaches = new Map<string, AntigravityChildRecordCache>();
   const antigravityClientFileRoots = (cwd: string | null, extraRoots: ReadonlyArray<string>) => [
     ...(cwd === null ? [] : [cwd]),
     ...extraRoots,
@@ -207,6 +210,18 @@ export function makeAntigravityAcpAdapterFlavor(
               "log",
               `acp-server-t3-${yield* options.random.uuidV4()}.log`,
             );
+      const childRecordCache = makeAntigravityChildRecordCache();
+      let cachedSessionId: string | undefined;
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          if (
+            cachedSessionId !== undefined &&
+            childRecordCaches.get(cachedSessionId) === childRecordCache
+          ) {
+            childRecordCaches.delete(cachedSessionId);
+          }
+        }),
+      );
       let profileMcpChecked = false;
       let stopProfileMcpWait: Deferred.Deferred<void> | undefined;
       const runtime = yield* options
@@ -376,7 +391,10 @@ export function makeAntigravityAcpAdapterFlavor(
                 errorMessage: "The Antigravity session belongs to another workspace.",
               });
             }
-            return yield* runtime.start();
+            const started = yield* runtime.start();
+            cachedSessionId = started.sessionId;
+            childRecordCaches.set(cachedSessionId, childRecordCache);
+            return started;
           },
           Effect.tap(
             (started) =>
@@ -512,6 +530,7 @@ export function makeAntigravityAcpAdapterFlavor(
             readAntigravityChildrenAtWork({
               profileDirectory,
               rootSessionId: sessionId,
+              cache: childRecordCaches.get(sessionId),
               toolCallIds: nativeTaskIds,
               ...(childSessionIds === undefined ? {} : { childSessionIds }),
               ...(parkedChildrenOnly === undefined ? {} : { parkedChildrenOnly }),
@@ -519,13 +538,18 @@ export function makeAntigravityAcpAdapterFlavor(
             }),
           toolMayChangeOutlivingSubagents: antigravityToolMayChangeOutlivingSubagents,
           outlivingSubagentsAtWork: ({ sessionId }) =>
-            readAntigravityDetachedChildrenAtWork({ profileDirectory, rootSessionId: sessionId }),
+            readAntigravityDetachedChildrenAtWork({
+              profileDirectory,
+              rootSessionId: sessionId,
+              cache: childRecordCaches.get(sessionId),
+            }),
           readSubagentTranscript: Effect.fn("AntigravityAdapter.readSubagentTranscript")(
             function* ({ sessionId, ...input }) {
               const transcript = yield* readAntigravitySubagentTranscript({
                 ...input,
                 profileDirectory,
                 rootSessionId: sessionId,
+                cache: childRecordCaches.get(sessionId),
               });
               if (!transcript.model || !options.models) return transcript;
               return {
