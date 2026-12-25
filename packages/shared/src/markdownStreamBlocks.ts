@@ -18,8 +18,9 @@ const REFERENCE_DEFINITION_PATTERN =
 // A fence inside a list can also open on the marker line or past column three.
 const FENCE_PATTERN = /^([ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}(?![^`\n]*`)|~{3,})/;
 // Raw HTML that closes or scopes a paragraph in wordsHast can stay open past the next blank line.
+// So can a bare `<a>`, which wordsHast shows as text unless a later block closes it.
 const UNCLOSED_HTML_PATTERN =
-  /<(?:address|applet|article|aside|blockquote|button|caption|center|d[dlt]|details|dialog|dir|div|fieldset|fig(?:caption|ure)|footer|form|h[1-6]|header|hgroup|hr|li|listing|main|marquee|menu|nav|object|ol|p|plaintext|pre|search|section|summary|t[dh]|table|template|ul|xmp)(?![\w:-])/i;
+  /<(?:a(?=[ \t]*\/?>)|address|applet|article|aside|blockquote|button|caption|center|d[dlt]|details|dialog|dir|div|fieldset|fig(?:caption|ure)|footer|form|h[1-6]|header|hgroup|hr|li|listing|main|marquee|menu|nav|object|ol|p|plaintext|pre|search|section|summary|t[dh]|table|template|ul|xmp)(?![\w:-])/i;
 const BLANK_LINE_PATTERN = /^[ \t]*$/;
 // After a blank line these still continue the previous block: a list item or indented content.
 const LIST_ITEM_PATTERN = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
@@ -85,7 +86,6 @@ interface StreamBlockCheckpoint {
   readonly prefix: string;
   readonly finishedBlocks: ReadonlyArray<string>;
   readonly headingKeys: ReadonlySet<string>;
-  readonly hadFormattedHeading: boolean;
   readonly mayHaveHtml: boolean;
   readonly mayHaveHtmlId: boolean;
 }
@@ -171,9 +171,7 @@ function scanMarkdownBlocks(text: string, base: StreamBlockCheckpoint | null): S
   let afterBlankLine = false;
   let insightIndent: string | null = null;
   let headingKeys: Set<string> | null = null;
-  let hadFormattedHeading = base?.hadFormattedHeading ?? false;
   let checkpointStart = 0;
-  let checkpointHadFormattedHeading = hadFormattedHeading;
   // Whether a "<" sits outside code fences, where it may be raw HTML.
   let mayHaveHtml = base?.mayHaveHtml ?? false;
   let checkpointMayHaveHtml = mayHaveHtml;
@@ -187,12 +185,13 @@ function scanMarkdownBlocks(text: string, base: StreamBlockCheckpoint | null): S
 
   const needsWholeHeading = (headingText: string | undefined) => {
     if (headingText === undefined) return false;
-    // Simple code and bold identifiers keep the same slug because it drops backticks and stars.
-    const remainingSyntax = headingText.replace(/`[\w.-]+`|\*\*[a-zA-Z0-9.-]+\*\*/g, "x");
-    if (remainingSyntax !== headingText) hadFormattedHeading = true;
-    if (/[`*_~[\]<&\\!$]|:(?!\s|$)/.test(remainingSyntax)) return true;
-    const key = githubHeadingSlug(headingText);
-    if (!key) return false;
+    // Code is literal text, and the slug drops backticks and stars, so neither changes it.
+    if (/[_~[\]<&\\!$]|:(?!\s|$)/.test(stripCodeSpans(headingText))) return true;
+    const slug = githubHeadingSlug(headingText);
+    if (!slug) return false;
+    // A code span loses its padding, so compare without the hyphens that spaces become. Markup
+    // next to a capital sigma also decides which lowercase form it gets.
+    const key = slug.replaceAll("-", "").replaceAll("ς", "σ");
     if (headingKeys !== null ? headingKeys.has(key) : base?.headingKeys.has(key) === true) {
       return true;
     }
@@ -267,7 +266,6 @@ function scanMarkdownBlocks(text: string, base: StreamBlockCheckpoint | null): S
         blockStart = lineStart;
         checkpointStart = lineStart;
         keysSinceCheckpoint.length = 0;
-        checkpointHadFormattedHeading = hadFormattedHeading;
         checkpointMayHaveHtml = mayHaveHtml;
         checkpointMayHaveHtmlId = mayHaveHtmlId;
       }
@@ -325,8 +323,7 @@ function scanMarkdownBlocks(text: string, base: StreamBlockCheckpoint | null): S
     previousLine = line;
   }
   mayHaveHtmlId ||= paragraphHasId && hasHtmlId(source.slice(paragraphStart));
-  // Raw HTML can supply its own ids, which renumber the slugs the formatted headings were given.
-  if (hadFormattedHeading && mayHaveHtml) return null;
+  // Raw HTML can supply its own ids, which renumber the slugs the headings were given.
   if (mayHaveHtmlId && (getClonedHeadingKeys()?.size ?? base?.headingKeys.size)) return null;
   const tail = blockStart === 0 ? source : source.slice(blockStart);
 
@@ -342,7 +339,6 @@ function scanMarkdownBlocks(text: string, base: StreamBlockCheckpoint | null): S
       prefix: text.slice(0, newBlockStart),
       finishedBlocks,
       headingKeys: clonedHeadingKeys ?? base?.headingKeys ?? EMPTY_HEADING_KEYS,
-      hadFormattedHeading: checkpointHadFormattedHeading,
       mayHaveHtml: checkpointMayHaveHtml,
       mayHaveHtmlId: checkpointMayHaveHtmlId,
     };
