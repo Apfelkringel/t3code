@@ -1305,11 +1305,14 @@ class ParsedFiles<A> {
       : Option.none();
   }
 
-  /** At the cap new files stay uncached: evicting would drop every entry of a cyclic scan. */
+  /** Starts over at the cap, which also drops files that are gone from disk. */
   set(filePath: string, info: NodeFS.BigIntStats, value: A) {
     this.delete(filePath);
     const cost = Number(info.size) + PARSED_FILE_OVERHEAD_BYTES;
-    if (this.bytes + cost > PARSED_FILES_BYTE_CAP) return;
+    if (this.bytes + cost > PARSED_FILES_BYTE_CAP) {
+      this.files.clear();
+      this.bytes = 0;
+    }
     this.files.set(filePath, { info, value });
     this.bytes += cost;
   }
@@ -1322,12 +1325,12 @@ class ParsedFiles<A> {
   }
 }
 
-/** One session's decoded inbox messages and subagent records. */
+/** Decoded inbox messages and subagent records. */
 export const makeAntigravityChildRecordCache = () => ({
   messages: new ParsedFiles<ChildMessage>(),
   subagents: new ParsedFiles<DetachedSubagent>(),
 });
-export type AntigravityChildRecordCache = ReturnType<typeof makeAntigravityChildRecordCache>;
+type AntigravityChildRecordCache = ReturnType<typeof makeAntigravityChildRecordCache>;
 
 /** Decodes one direct file inside an already-verified managed directory without following links. */
 async function readManagedChildFile<A>(
