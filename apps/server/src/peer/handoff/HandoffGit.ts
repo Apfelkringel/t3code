@@ -25,8 +25,12 @@ const SUBMODULE_CHECKOUT_TIMEOUT_MS = 120_000;
 const MAX_SUBMODULE_DEPTH = 16;
 
 const LFS_POINTER_MAX_BYTES = 1024;
-// 250 SHA-256 ids are about 16,000 characters, well under Windows' 32,767-character command line.
-const LFS_GREP_BATCH = 250;
+// Without the `m` flag, which would also end a line at a lone CR.
+const LFS_POINTER_LINES = [
+  /(?:^|\n)version https:\/\/(?:git-lfs|hawser)\.github\.com\/spec\/v1\r?(?:\n|$)/,
+  /(?:^|\n)oid sha256:[0-9a-f]{64}\r?(?:\n|$)/,
+  /(?:^|\n)size [0-9]+\r?(?:\n|$)/,
+];
 
 const NON_INTERACTIVE_ENV: NodeJS.ProcessEnv = {
   GCM_INTERACTIVE: "never",
@@ -393,6 +397,7 @@ const make = Effect.gen(function* () {
     options: {
       readonly env?: NodeJS.ProcessEnv;
       readonly allowNonZeroExit?: boolean;
+      readonly stdin?: string;
       readonly onStdoutChunk?: (chunk: Uint8Array) => void;
       readonly timeoutMs?: number;
       readonly outputMode?: "error" | "truncate";
@@ -406,6 +411,7 @@ const make = Effect.gen(function* () {
         args,
         timeoutMs: options.timeoutMs ?? 120_000,
         ...(options.env === undefined ? {} : { env: options.env }),
+        ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
         ...(options.onStdoutChunk === undefined ? {} : { onStdoutChunk: options.onStdoutChunk }),
         ...(options.outputMode === undefined ? {} : { outputMode: options.outputMode }),
         ...(options.allowNonZeroExit === undefined
@@ -753,71 +759,80 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * The blobs in `tree` that are Git LFS pointers. Pointer files are under 1024 bytes (the
-   * spec's limit, and git-lfs's own cutoff), so only blobs that small are read: grepping the
+   * The blobs in `trees` that are Git LFS pointers. Pointer files are under 1024 bytes (the
+   * spec's limit, and git-lfs's own cutoff), so only blobs that small are read: reading the
    * whole tree costs seconds of CPU and gigabytes of memory on a repository with large binaries.
    */
   const lfsPointerBlobs = Effect.fn("HandoffGit.lfsPointerBlobs")(function* (
     repoRoot: string,
-    tree: string,
+    trees: ReadonlyArray<string>,
   ) {
     const candidates = new Set<string>();
-    yield* streamNullRecords(
-      repoRoot,
-      ["ls-tree", "-r", "-l", "-z", "--full-tree", tree],
-      (entry) => {
-        const tab = entry.indexOf("\t");
-        if (tab === -1) return;
-        const [, type, oid, size] = entry.slice(0, tab).split(/ +/);
-        if (type === "blob" && oid !== undefined && Number(size) < LFS_POINTER_MAX_BYTES) {
-          candidates.add(oid);
-        }
-      },
-    );
-    const blobs = [...candidates];
-    const pointers = new Set<string>();
-    for (let start = 0; start < blobs.length; start += LFS_GREP_BATCH) {
-      const lfs = yield* git(
+    for (const tree of new Set(trees)) {
+      yield* streamNullRecords(
         repoRoot,
-        [
-          "grep",
-          "--name-only",
-          "-z",
-          "--all-match",
-          "--extended-regexp",
-          "-e",
-          "^version https://(git-lfs[.]github[.]com|hawser[.]github[.]com)/spec/v1\r?$",
-          "-e",
-          "^oid sha256:[0-9a-f]{64}\r?$",
-          "-e",
-          "^size [0-9]+\r?$",
-          ...blobs.slice(start, start + LFS_GREP_BATCH),
-          "--",
-        ],
-        { allowNonZeroExit: true },
+        ["ls-tree", "-r", "-l", "-z", "--full-tree", tree],
+        (entry) => {
+          const tab = entry.indexOf("\t");
+          if (tab === -1) return;
+          const [, type, oid, size] = entry.slice(0, tab).split(/ +/);
+          if (type === "blob" && oid !== undefined && Number(size) < LFS_POINTER_MAX_BYTES) {
+            candidates.add(oid);
+          }
+        },
       );
-      if (lfs.exitCode > 1 || lfs.stdoutTruncated) {
-        return yield* new HandoffGitStepError({
-          step: "grep",
-          detail: "The checkout could not be checked for Git LFS files.",
-        });
-      }
-      for (const blob of lfs.stdout.split("\0")) {
-        if (blob !== "") pointers.add(blob);
-      }
+    }
+    const pointers = new Set<string>();
+    if (candidates.size === 0) return pointers;
+    const blobs = [...candidates];
+    let read = 0;
+    let buffered = "";
+    const result = yield* git(repoRoot, ["cat-file", "--batch", "--buffer"], {
+      stdin: `${blobs.join("\n")}\n`,
+      allowNonZeroExit: true,
+      onStdoutChunk: (chunk) => {
+        // latin1 keeps one character per byte, so Git's sizes are string offsets.
+        buffered += Buffer.from(chunk).toString("latin1");
+        let start = 0;
+        for (;;) {
+          const headerEnd = buffered.indexOf("\n", start);
+          if (headerEnd === -1) break;
+          const [, type, size] = buffered.slice(start, headerEnd).split(" ");
+          if (type !== "blob") {
+            start = headerEnd + 1;
+            continue;
+          }
+          const end = headerEnd + 1 + Number(size);
+          if (end >= buffered.length) break;
+          const content = buffered.slice(headerEnd + 1, end);
+          const blob = blobs[read++];
+          if (blob !== undefined && LFS_POINTER_LINES.every((line) => line.test(content))) {
+            pointers.add(blob);
+          }
+          start = end + 1;
+        }
+        buffered = buffered.slice(start);
+      },
+    });
+    // Git reports an unreadable object as "missing" and still exits 0.
+    if (result.exitCode !== 0 || read !== blobs.length) {
+      return yield* new HandoffGitStepError({
+        step: "cat-file",
+        detail: "The checkout could not be checked for Git LFS files.",
+      });
     }
     return pointers;
   });
 
   /** A submodule is cloned there under its own LFS settings, which a move does not vet. */
   const requireNoLfsPointers = (repoRoot: string, tree: string) =>
-    lfsPointerBlobs(repoRoot, tree).pipe(
+    lfsPointerBlobs(repoRoot, [tree]).pipe(
       Effect.flatMap((pointers) =>
         pointers.size === 0
           ? Effect.void
           : Effect.fail(
               new HandoffGitStepError({
-                step: "grep",
+                step: "lfs",
                 detail: "Thread moves do not support Git LFS files inside submodules.",
               }),
             ),
@@ -847,10 +862,7 @@ const make = Effect.gen(function* () {
     trees: ReadonlyArray<string>,
     checkout?: { readonly index: string; readonly working: string },
   ) {
-    const pointers = new Set<string>();
-    for (const tree of new Set(trees)) {
-      for (const oid of yield* lfsPointerBlobs(topLevel, tree)) pointers.add(oid);
-    }
+    const pointers = yield* lfsPointerBlobs(topLevel, trees);
     if (pointers.size === 0) return false;
 
     // Pull hydrates the index. An unstaged rename would recreate the old path and leave

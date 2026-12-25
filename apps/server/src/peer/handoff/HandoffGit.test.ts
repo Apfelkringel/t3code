@@ -559,12 +559,12 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         const handoff = yield* HandoffGit.HandoffGit;
         const { laptop, outDir } = yield* repos;
         const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${"c".repeat(64)}\nsize 42\n`;
-        // More small files than one `git grep` takes, so the pointer is in a later batch.
+        // More than one pipe read of small files, so blobs are split across chunks.
         yield* fileSystem.makeDirectory(path.join(laptop, "many"));
         for (let index = 0; index < 300; index++) {
           yield* fileSystem.writeFileString(
             path.join(laptop, "many", `${index}.ts`),
-            `export const n = ${index};\n`,
+            `export const n = ${index};\n${"// padding\n".repeat(80)}`,
           );
         }
         // A pointer is under 1024 bytes, so a larger file quoting one is not a pointer.
