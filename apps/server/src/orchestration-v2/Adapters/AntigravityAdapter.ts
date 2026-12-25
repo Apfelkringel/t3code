@@ -35,6 +35,7 @@ import {
   ANTIGRAVITY_SUBAGENT_BATCH_TITLE,
   antigravitySubagentLaunches,
   describeAntigravitySubagentLaunches,
+  makeAntigravityChildRecordCache,
   readAntigravityChildrenAtWork,
   readAntigravityDetachedChildrenAtWork,
   readAntigravityExecutedModel,
@@ -190,6 +191,7 @@ export function makeAntigravityAcpAdapterFlavor(
   options: AntigravityAdapterOptions & AntigravityFlavorServices,
 ): AcpAdapterFlavor {
   const { profileDirectory } = options;
+  const childRecordCache = makeAntigravityChildRecordCache();
   const antigravityClientFileRoots = (cwd: string | null, extraRoots: ReadonlyArray<string>) => [
     ...(cwd === null ? [] : [cwd]),
     ...extraRoots,
@@ -512,6 +514,7 @@ export function makeAntigravityAcpAdapterFlavor(
             readAntigravityChildrenAtWork({
               profileDirectory,
               rootSessionId: sessionId,
+              cache: childRecordCache,
               toolCallIds: nativeTaskIds,
               ...(childSessionIds === undefined ? {} : { childSessionIds }),
               ...(parkedChildrenOnly === undefined ? {} : { parkedChildrenOnly }),
@@ -519,13 +522,18 @@ export function makeAntigravityAcpAdapterFlavor(
             }),
           toolMayChangeOutlivingSubagents: antigravityToolMayChangeOutlivingSubagents,
           outlivingSubagentsAtWork: ({ sessionId }) =>
-            readAntigravityDetachedChildrenAtWork({ profileDirectory, rootSessionId: sessionId }),
+            readAntigravityDetachedChildrenAtWork({
+              profileDirectory,
+              rootSessionId: sessionId,
+              cache: childRecordCache,
+            }),
           readSubagentTranscript: Effect.fn("AntigravityAdapter.readSubagentTranscript")(
             function* ({ sessionId, ...input }) {
               const transcript = yield* readAntigravitySubagentTranscript({
                 ...input,
                 profileDirectory,
                 rootSessionId: sessionId,
+                cache: childRecordCache,
               });
               if (!transcript.model || !options.models) return transcript;
               return {

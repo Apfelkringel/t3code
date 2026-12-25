@@ -1,7 +1,7 @@
 import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 import {
   antigravitySubagentLaunches,
   describeAntigravitySubagentLaunches,
+  makeAntigravityChildRecordCache,
   readAntigravityChildrenAtWork,
   readAntigravityChildWork,
   readAntigravityDetachedChildrenAtWork,
@@ -1399,6 +1400,47 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           expect(yield* childAtWork(profile), stopped.name).toEqual(STOPPED);
         }
       }),
+  );
+
+  it.effect("sees a report rewritten in place at the same size despite a warm record cache", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const report = {
+        id: "report",
+        sender: CHILD,
+        timestamp: "2026-12-06T23:15:00Z",
+        content: "Finished.",
+      };
+      const otherReport = { ...report, sender: "x".repeat(CHILD.length) };
+      const profileDirectory = yield* detachedChildProfile({
+        lastStep: { step_index: 1, type: "PLANNER_RESPONSE", status: "DONE" },
+        parentMessages: [otherReport],
+      });
+      const reportPath = path.join(
+        profileDirectory,
+        "antigravity-acp",
+        "brain",
+        ROOT,
+        ".system_generated",
+        "messages",
+        "report.json",
+      );
+      // Files count as settled only two seconds after their last change.
+      const settled = Date.parse("2100-01-01T00:00:00Z");
+      using _now = vi.spyOn(Date, "now").mockReturnValue(settled);
+      const input = {
+        profileDirectory,
+        rootSessionId: ROOT,
+        cache: makeAntigravityChildRecordCache(),
+      };
+      const children = readAntigravityDetachedChildrenAtWork(input).pipe(
+        Effect.map((found) => found.map((child) => child.nativeTaskId)),
+      );
+      expect(yield* children).toEqual(["call_child"]);
+      yield* fs.writeFileString(reportPath, JSON.stringify(report));
+      expect(yield* children).toEqual([]);
+    }),
   );
 
   it.effect("does not wait on a canceled swarm worker still marked working after restart", () =>
