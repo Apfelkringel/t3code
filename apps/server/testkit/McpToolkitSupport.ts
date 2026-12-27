@@ -35,6 +35,7 @@ import * as ThreadSearch from "../src/orchestration-v2/ThreadSearch.ts";
 import * as HandoffGit from "../src/peer/handoff/HandoffGit.ts";
 import * as HandoffImport from "../src/peer/handoff/HandoffImport.ts";
 import * as ThreadHandoff from "../src/peer/handoff/ThreadHandoff.ts";
+import * as ThreadStandby from "../src/peer/handoff/ThreadStandby.ts";
 import * as PeerForwarding from "../src/peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../src/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../src/peer/PeerLinks.ts";
@@ -151,6 +152,7 @@ const layerProjectOrchestration = Layer.mergeAll(
   Layer.fresh(RemoteDelegation.layer),
   Layer.fresh(LaunchNotices.layer),
   Layer.fresh(ThreadHandoff.layer),
+  Layer.fresh(ThreadStandby.layer),
 ).pipe(
   Layer.provideMerge(ManagedProjectFolders.layer.pipe(Layer.provideMerge(layerWorkspaceServices))),
 );

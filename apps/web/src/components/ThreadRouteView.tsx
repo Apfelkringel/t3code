@@ -16,15 +16,17 @@ import ChatView from "./ChatView";
 import { PoppedOutThreadState } from "./ThreadPopoutHost";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
+import { ThreadStandbyOffer } from "./chat/useThreadStandbyBannerItem";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { isElectron } from "../env";
+import { useDelayedStatus } from "../hooks/useDelayedStatus";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useThreadPopout } from "../threadPopoutStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
-import { environmentUnreachableAtom } from "../state/presentation";
+import { environmentUnreachableAtom, useEnvironmentPresentation } from "../state/presentation";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, threadFamilies, useEnvironmentThread } from "../state/threads";
@@ -35,6 +37,9 @@ import {
   type ThreadRouteRenderState,
   type ThreadRouteTarget,
 } from "../threadRoutes";
+
+/** A reconnect this short is no reason to continue elsewhere. */
+const OFFLINE_SETTLE_MS = 2_000;
 
 /**
  * Keeps the family of an open thread the shell leaves out (an older settled thread) in the shell
@@ -250,7 +255,7 @@ export function ThreadRouteView({
       redirect = <Navigate to="/" replace />;
     }
   } else if (renderState === "unreachable" || (offShellBlocked && environmentUnreachable)) {
-    view = <UnreachableEnvironmentState />;
+    view = <UnreachableEnvironmentState threadRef={target.threadRef} />;
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;
   } else if (loadFailure !== null) {
@@ -274,6 +279,8 @@ export function ThreadRouteView({
         routeKind="server"
       />
     );
+  } else if (renderState === "loading") {
+    view = <UnloadedThreadState threadRef={target.threadRef} />;
   }
 
   return (
@@ -303,7 +310,24 @@ function ThreadLoadFailedState({ error }: { error: ThreadSyncError }) {
   );
 }
 
-function UnreachableEnvironmentState() {
+/** Blank while the thread loads, unless its machine is offline and another has a copy. */
+function UnloadedThreadState({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const { presentation } = useEnvironmentPresentation(threadRef.environmentId);
+  const offline = useDelayedStatus(
+    scopedThreadKey(threadRef),
+    presentation !== null && presentation.connection.phase !== "connected" ? true : null,
+    OFFLINE_SETTLE_MS,
+  );
+  return (
+    <Empty className="flex-1">
+      <EmptyContent>
+        <ThreadStandbyOffer offlineThread={offline ? threadRef : null} />
+      </EmptyContent>
+    </Empty>
+  );
+}
+
+function UnreachableEnvironmentState({ threadRef }: { threadRef: ScopedThreadRef }) {
   return (
     <Empty className="flex-1">
       <EmptyHeader>
@@ -318,6 +342,7 @@ function UnreachableEnvironmentState() {
         <Button render={<Link to="/settings/connections" />} size="sm">
           <T>Open Environments</T>
         </Button>
+        <ThreadStandbyOffer offlineThread={threadRef} />
       </EmptyContent>
     </Empty>
   );

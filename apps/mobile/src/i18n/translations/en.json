@@ -4241,6 +4241,15 @@
       }
     ]
   ],
+  "2fa0ce77667e3a83": "Offline copies",
+  "32b005232bad47a2": "Keeps a current copy of this machine's threads and their code on a linked machine. When this one goes offline, open a thread to continue it there.",
+  "7e7bc58dce32e086": ["Saved ", ["unit", "select", { "hours": [["count"], "h ago"], "minutes": [["count"], "m ago"], "now": "just now", "other": [["count"], "d ago"] }], ". Later work is only on the offline machine."],
+  "180aaf390269d83a": ["Last copy ", ["unit", "select", { "hours": [["count"], "h ago"], "minutes": [["count"], "m ago"], "now": "just now", "other": [["count"], "d ago"] }]],
+  "13b27653c3082d7a": [["machine"], " has a copy of this thread"],
+  "96a6eae064901604": ["Continue on ", ["machine"]],
+  "71381997f258cdcc": "Could not continue the thread",
+  "ebfd003d9bc42567": [["count", "plural", { "one": [["count"], " thread is not copied"], "other": [["count"], " threads are not copied"] }], ": ", ["reason"]],
+  "239ce6c6d6e3e381": "No thread copied yet",
   "435de8cfdaf4f8f6": [["total", "plural", { "one": [["live"], " of ", ["total"], " agent working"], "other": [["live"], " of ", ["total"], " agents working"] }]],
   "fdef871fce25764a": [["count", "plural", { "one": [["count"], " agent done"], "other": [["count"], " agents done"] }]],
   "45fefda8ed839d5d": "Could not synchronize the thread.",
@@ -6876,6 +6885,7 @@
   "0c6a492b49c4667c": ["Manage ", ["provider"]],
   "bd8c6798c25a4b73": ["Source control providers · ", ["environment"]],
   "c73b6841a79e2e6d": ["Offer ", ["provider"], " when adding or publishing a project"],
+  "b585750ca136f35d": "Not linked",
   "7b43c9e41d7bb5eb": "New branch name",
   "795d309da3ee9571": "Worktree base branch",
   "f85f86d550f7586e": "Worktree branch name",

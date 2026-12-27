@@ -1228,6 +1228,15 @@
       }
     ]
   ],
+  "2fa0ce77667e3a83": "Offline-Kopien",
+  "32b005232bad47a2": "Hält auf einem verknüpften Gerät eine aktuelle Kopie der Threads dieses Geräts samt Code bereit. Geht dieses Gerät offline, öffne einen Thread, um ihn dort fortzusetzen.",
+  "7e7bc58dce32e086": ["Gespeichert: ", ["unit", "select", { "hours": ["vor ", ["count"], " Std."], "minutes": ["vor ", ["count"], " Min."], "now": "gerade eben", "other": ["vor ", ["count"], " T."] }], ". Spätere Arbeit liegt nur auf dem Gerät, das offline ist."],
+  "180aaf390269d83a": ["Letzte Kopie: ", ["unit", "select", { "hours": ["vor ", ["count"], " Std."], "minutes": ["vor ", ["count"], " Min."], "now": "gerade eben", "other": ["vor ", ["count"], " T."] }]],
+  "13b27653c3082d7a": [["machine"], " hat eine Kopie dieses Threads"],
+  "96a6eae064901604": ["Auf ", ["machine"], " fortsetzen"],
+  "71381997f258cdcc": "Der Thread konnte nicht fortgesetzt werden",
+  "ebfd003d9bc42567": [["count", "plural", { "one": [["count"], " Thread ist nicht kopiert"], "other": [["count"], " Threads sind nicht kopiert"] }], ": ", ["reason"]],
+  "239ce6c6d6e3e381": "Noch kein Thread kopiert",
   "435de8cfdaf4f8f6": [["total", "plural", { "one": [["live"], " von ", ["total"], " Agenten arbeitet"], "other": [["live"], " von ", ["total"], " Agenten arbeiten"] }]],
   "fdef871fce25764a": [["count", "plural", { "one": [["count"], " Agent fertig"], "other": [["count"], " Agenten fertig"] }]],
   "7ac271fd763812bc": "Eingereihte Nachricht",
@@ -12052,6 +12061,7 @@
   "f3ad6fb1c4a347e5": "localhost loopback portweiterleitung auf diesem gerät öffnen browser tabs streamen sicherheit port forwarding",
   "c9830652a255727f": "verbindungen server backend lokal remote zugriff administrativ berechtigungen bereich kopplungslinks qr-code autorisierte clients sitzungen widerrufen endpunkt",
   "7a08bf5ecf7df3eb": "verknüpfen peer anderer rechner vps agenten dort arbeiten übergabe kopplungscode",
+  "5572fa681a3408b7": "offline kopien ersatzgerät sicherung threads fortsetzen",
   "e20f0878193be8ee": "hinzufügen koppeln backend host code ssh konfiguration agent tunnel gespeichert t3 connect",
   "4bfcc5874edbfbc4": "Lastverteilung",
   "71d313d6073a3f20": "automatisch rechner umgebung ressourcen cpu speicher kapazität präferenz gewichtung gemeinsame projekte",

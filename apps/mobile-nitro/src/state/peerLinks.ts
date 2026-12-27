@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/state/peerLinks";
 import { createPeerPairingCodeCommand } from "@t3tools/client-runtime/state/peerPairingCode";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { createThreadStandbyEnvironmentAtoms } from "@t3tools/client-runtime/state/threadStandby";
 import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -34,6 +35,10 @@ import { environmentServerConfigsAtom } from "./threadList.ts";
 
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
 export const threadHandoffEnvironment = createThreadHandoffEnvironmentAtoms(connectionAtomRuntime);
+export const threadStandbyEnvironment = createThreadStandbyEnvironmentAtoms(
+  connectionAtomRuntime,
+  environmentPresentations.presentationsAtom,
+);
 
 const mintPairingCode = createPeerPairingCodeCommand(connectionAtomRuntime);
 

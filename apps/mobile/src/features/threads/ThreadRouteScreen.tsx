@@ -161,6 +161,7 @@ import {
   type ThreadUnavailableReason,
 } from "./thread-route-hydration";
 import { ThreadHeader } from "./ThreadHeader";
+import { ThreadStandbyCard } from "./ThreadStandbyCard";
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
 import {
   useAndroidWorkspaceBack,
@@ -266,6 +267,7 @@ function ThreadRouteMessage(props: {
   readonly detail: string;
   readonly subtitle?: string;
   readonly children: ReactNode;
+  readonly below?: ReactNode;
 }) {
   // iOS draws the header over this view. Even padding keeps the block centered on the whole screen
   // while text too large to fit still starts below the header and scrolls.
@@ -295,6 +297,7 @@ function ThreadRouteMessage(props: {
           </Text>
           <View className="mt-6 flex-row justify-center gap-2 self-stretch">{props.children}</View>
         </View>
+        {props.below}
       </ScreenScrollView>
     </ThreadRouteFallbackLayout>
   );
@@ -339,6 +342,8 @@ function ThreadRouteButton(props: {
 }
 
 function ThreadUnavailableScreen(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly reason: ThreadUnavailableReason;
   readonly environment: string;
   readonly onReconnect: () => void;
@@ -347,11 +352,15 @@ function ThreadUnavailableScreen(props: {
 }) {
   const gt = useGT();
   const { environment } = props;
+  const standby = (
+    <ThreadStandbyCard environmentId={props.environmentId} threadId={props.threadId} />
+  );
   if (props.reason === "unknown-environment") {
     return (
       <ThreadRouteMessage
         title={gt`Environment not added`}
         detail={gt`Add it to open this thread.`}
+        below={standby}
       >
         <ThreadRouteButton
           tone="primary"
@@ -387,6 +396,7 @@ function ThreadUnavailableScreen(props: {
           : gt`It may be deleted or not on ${{ environment }}.`
       }
       subtitle={environment}
+      below={standby}
     >
       <ThreadRouteButton
         tone="primary"
@@ -403,6 +413,8 @@ function ThreadUnavailableScreen(props: {
 }
 
 function ThreadConnectionWaitScreen(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly environment: string;
   readonly connecting: boolean;
   readonly onRetry: () => void;
@@ -418,6 +430,7 @@ function ThreadConnectionWaitScreen(props: {
       }
       detail={gt`The thread opens once it connects.`}
       subtitle={props.environment}
+      below={<ThreadStandbyCard environmentId={props.environmentId} threadId={props.threadId} />}
     >
       <ThreadRouteButton
         tone="primary"
@@ -663,6 +676,8 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   if (connectionWait === "unreachable" || (connectionWait === "connecting" && waitedBefore)) {
     return withInspectorHeader(
       <ThreadConnectionWaitScreen
+        environmentId={environmentId}
+        threadId={ThreadId.make(threadIdRaw)}
         environment={routeEnvironmentPresentation?.entry.target.label ?? environmentId}
         connecting={connectionWait === "connecting"}
         onRetry={() => onReconnectEnvironment(environmentId)}
@@ -690,6 +705,8 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
 
   return withInspectorHeader(
     <ThreadUnavailableScreen
+      environmentId={environmentId}
+      threadId={ThreadId.make(threadIdRaw)}
       reason={threadUnavailableReason({
         environmentRegistered: routeEnvironmentRuntime !== null,
         environmentEnabled: routeEnvironmentPresentation?.entry.enabled !== false,

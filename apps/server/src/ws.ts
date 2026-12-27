@@ -149,6 +149,8 @@ import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
+import * as ThreadStandby from "./peer/handoff/ThreadStandby.ts";
+import * as ThreadStandbySync from "./peer/handoff/ThreadStandbySync.ts";
 
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -3559,6 +3561,8 @@ const layerWsRpc = (
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
         const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
         const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+        const threadStandby = yield* ThreadStandby.ThreadStandby;
+        const threadStandbySync = yield* ThreadStandbySync.ThreadStandbySync;
         const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
         const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
@@ -4484,6 +4488,10 @@ const layerWsRpc = (
               Effect.andThen(threadHandoff.cancel(input)),
               Effect.as({}),
             ),
+          [WS_METHODS.threadStandbyFind]: (source) =>
+            threadStandby.find(source).pipe(Effect.map((copy) => ({ copy }))),
+          [WS_METHODS.threadStandbyStatus]: () => threadStandbySync.status,
+          [WS_METHODS.threadStandbyContinue]: (source) => threadStandby.continueHere(source),
           [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
           [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
           [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
@@ -5330,6 +5338,8 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const threadStandby = yield* ThreadStandby.ThreadStandby;
+    const threadStandbySync = yield* ThreadStandbySync.ThreadStandbySync;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -5381,6 +5391,12 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(ThreadStandby.ThreadStandby, threadStandby),
+                  Layer.succeed(ThreadStandbySync.ThreadStandbySync, threadStandbySync),
+                ),
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

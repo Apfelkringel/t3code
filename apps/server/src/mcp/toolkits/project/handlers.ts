@@ -19,6 +19,7 @@ import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
+import * as ThreadStandby from "../../../peer/handoff/ThreadStandby.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
@@ -42,6 +43,7 @@ import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
   providerOptionDescriptors,
   refuseAgentModePick,
+  withoutAgentModePicks,
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
 import * as LaunchNotices from "../../LaunchNotices.ts";
@@ -823,6 +825,53 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           );
       }),
     // A moved thread carries the link that moved it, like a launch.
+    "stamped",
+  ),
+  t3_thread_standby: McpToolAccess.startsThreads(
+    (input) => input,
+    (input, { runtimeMode, interactionMode, linkOrigin }) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        if (scope.client?.linked !== true || linkOrigin === undefined)
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Only a linked environment can keep copies of its threads here.",
+          });
+        if (input.messages.some((message) => Option.isNone(DateTime.make(message.createdAt))))
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Every message needs a createdAt that is a date.",
+          });
+        const { getProviders } = yield* ProviderRegistry.ProviderRegistry;
+        const { modelSelection } = input;
+        const provider = (yield* getProviders).find(
+          ({ instanceId }) => instanceId === modelSelection.instanceId,
+        );
+        const descriptors = providerOptionDescriptors(provider);
+        // An agent's own mode could skip approvals the link may not. Only options known not to be one stay.
+        const options =
+          runtimeMode === "full-access"
+            ? modelSelection.options
+            : withoutAgentModePicks(modelSelection.options, descriptors)?.filter((option) =>
+                descriptors.some(({ id }) => id === option.id),
+              );
+        const offeredMode = yield* resolveRuntimeMode(runtimeMode, undefined, {
+          modelSelection,
+          supportedRuntimeModes: provider?.supportedRuntimeModes,
+        });
+        const standby = yield* ThreadStandby.ThreadStandby;
+        yield* standby.save(
+          {
+            ...input,
+            modelSelection: { ...modelSelection, ...(options === undefined ? {} : { options }) },
+            runtimeMode: offeredMode,
+            interactionMode,
+          },
+          { uploadOwner: McpInvocationContext.pendingUploadOwner(scope), linkOrigin },
+        );
+        return {};
+      }),
+    // The copy records the link that sent it.
     "stamped",
   ),
   t3_project_list: McpToolAccess.afterForwarding(

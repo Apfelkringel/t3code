@@ -1223,6 +1223,15 @@
       }
     ]
   ],
+  "2fa0ce77667e3a83": "Cópias offline",
+  "32b005232bad47a2": "Mantém em uma máquina vinculada uma cópia atual das threads desta máquina e do código delas. Quando esta ficar offline, abra uma thread para continuá-la lá.",
+  "7e7bc58dce32e086": ["Salvo ", ["unit", "select", { "hours": ["há ", ["count"], " h"], "minutes": ["há ", ["count"], " min"], "now": "agora mesmo", "other": ["há ", ["count"], " d"] }], ". O trabalho posterior está apenas na máquina offline."],
+  "180aaf390269d83a": ["Última cópia ", ["unit", "select", { "hours": ["há ", ["count"], " h"], "minutes": ["há ", ["count"], " min"], "now": "agora mesmo", "other": ["há ", ["count"], " d"] }]],
+  "13b27653c3082d7a": [["machine"], " tem uma cópia desta thread"],
+  "96a6eae064901604": ["Continuar em ", ["machine"]],
+  "71381997f258cdcc": "Não foi possível continuar a thread",
+  "ebfd003d9bc42567": [["count", "plural", { "one": [["count"], " thread não foi copiada"], "many": [["count"], " threads não foram copiadas"], "other": [["count"], " threads não foram copiadas"] }], ": ", ["reason"]],
+  "239ce6c6d6e3e381": "Nenhuma thread copiada ainda",
   "435de8cfdaf4f8f6": [["total", "plural", { "one": [["live"], " de ", ["total"], " agente trabalhando"], "other": [["live"], " de ", ["total"], " agentes trabalhando"] }]],
   "fdef871fce25764a": [["count", "plural", { "one": [["count"], " agente concluído"], "other": [["count"], " agentes concluídos"] }]],
   "7ac271fd763812bc": "Mensagem na fila",
@@ -11760,6 +11769,7 @@
   "f3ad6fb1c4a347e5": "localhost loopback encaminhamento de portas abrir neste dispositivo abas navegador transmitir segurança port forwarding",
   "c9830652a255727f": "conexões servidor backend local remoto acesso administrativo permissões escopo links de pareamento código qr clientes autorizados sessões revogar endpoint",
   "7a08bf5ecf7df3eb": "vincular par outra máquina vps agentes trabalham lá transferir código de pareamento",
+  "5572fa681a3408b7": "cópias offline reserva backup continuar threads",
   "e20f0878193be8ee": "adicionar parear backend host código ssh config agente túnel salvo t3 connect",
   "4bfcc5874edbfbc4": "Balanceamento de carga",
   "71d313d6073a3f20": "automático máquina ambiente recursos cpu memória capacidade preferência peso projetos compartilhados",

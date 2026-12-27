@@ -6,7 +6,9 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import type { Project } from "@t3tools/contracts/project";
 import {
+  isListedThreadLineage,
   isMovedThreadId,
   linkOriginIsFenced,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
@@ -26,11 +28,13 @@ import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as HttpBody from "effect/http/HttpBody";
@@ -126,6 +130,16 @@ export class ThreadHandoff extends Context.Service<
      * cannot tell that a person accepted the move there.
      */
     readonly adopt: (threadId: ThreadId) => Effect.Effect<void, ThreadHandoffError>;
+    /**
+     * Sends `environmentId` a copy of the thread to keep, unless its content is still `previous`.
+     * The thread stays live here. Returns the content copied, or null for a thread that needs no
+     * copy: one that moved away, is archived, or lives inside another.
+     */
+    readonly copyTo: (
+      threadId: ThreadId,
+      environmentId: EnvironmentId,
+      previous?: string,
+    ) => Effect.Effect<string | null, ThreadHandoffError>;
     /** Runs moves whose turn ended, and settles any a restart cut short. */
     readonly start_: () => Effect.Effect<void, never, Scope.Scope>;
     /** Settles one thread's move now: what the follower does when its turn ends. */
@@ -140,6 +154,8 @@ const stillFenced = (threadId: ThreadId) =>
 
 const SUBAGENTS_STILL_WORK =
   "Background subagents are still working in this thread. Move it once they finish, or stop them and move it: it brings their reports and, where it can, the files they changed so far.";
+
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const MAX_SUBAGENTS_CARRIED = 500;
 const MAX_SUBAGENT_REPORT_CHARS = 8_000;
@@ -671,6 +687,68 @@ const make = Effect.gen(function* () {
   });
 
   type Departing = Extract<OrchestrationV2ThreadHandoff, { state: "departing" }>;
+  /**
+   * The other repositories the thread works in: its task folder's worktrees, or the project's
+   * folders when it runs in the project folder itself.
+   */
+  const otherRepositories = Effect.fnUntraced(function* (
+    thread: OrchestrationV2AppThread,
+    project: Project | undefined,
+  ) {
+    const taskFolder =
+      thread.worktreePath === null
+        ? null
+        : yield* taskFolders
+            .find(thread.worktreePath)
+            .pipe(
+              Effect.mapError(
+                (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
+              ),
+            );
+    if (taskFolder !== null) {
+      return taskFolder.repositories.map(({ worktreePath, name }) => ({
+        path: worktreePath,
+        name,
+      }));
+    }
+    if (
+      project === undefined ||
+      (thread.worktreePath !== null && thread.worktreePath !== project.workspaceRoot)
+    ) {
+      return [];
+    }
+    return yield* projectFolders({
+      workspaceRoot: project.workspaceRoot,
+      trackedFolders: project.trackedFolders ?? [],
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+  });
+
+  /** The branches that carry this thread's subagents' own checkouts, and those it was moved with. */
+  const subagentBranchesOf = (
+    thread: OrchestrationV2AppThread,
+    { listed }: Effect.Success<ReturnType<typeof subagentsOf>>,
+    handoffId: string,
+    cwd: string | undefined,
+  ) => {
+    const checkouts = new Map<string, string>();
+    for (const { child } of listed.toReversed()) {
+      if (
+        child?.worktreePath != null &&
+        child.worktreePath !== cwd &&
+        !checkouts.has(child.worktreePath)
+      ) {
+        checkouts.set(child.worktreePath, movedBranch(handoffId, checkouts.size, child.branch));
+      }
+    }
+    return [
+      ...(thread.movedSubagentBranches ?? []).map((branch) => ({ branch })),
+      ...[...checkouts].map(([cwd, branch]) => ({ cwd, branch })),
+    ];
+  };
+
   // Subagent snapshot commits belong to a particular upload. Repacking can change their ids.
   interface Recovery {
     readonly handoffId: string;
@@ -708,36 +786,12 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => undefined),
       );
       const cwd = thread.worktreePath ?? project?.workspaceRoot;
-      // The other repositories the thread works in: its task folder's worktrees, or the
-      // project's folders when it runs in the project folder itself. A retry confirming an
-      // import skips them: the attempt that sent it already found them clean.
-      const taskFolder =
-        projectId === undefined || thread.worktreePath === null || handoff.confirmingImport === true
-          ? null
-          : yield* taskFolders
-              .find(thread.worktreePath)
-              .pipe(
-                Effect.mapError(
-                  (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
-                ),
-              );
+      // A retry confirming an import skips the other repositories: the attempt that sent it
+      // already found them clean.
       const trackedFolders =
         projectId === undefined || handoff.confirmingImport === true
           ? []
-          : taskFolder !== null
-            ? taskFolder.repositories.map(({ worktreePath, name }) => ({
-                path: worktreePath,
-                name,
-              }))
-            : project !== undefined && cwd === project.workspaceRoot
-              ? yield* projectFolders({
-                  workspaceRoot: project.workspaceRoot,
-                  trackedFolders: project.trackedFolders ?? [],
-                }).pipe(
-                  Effect.provideService(FileSystem.FileSystem, fileSystem),
-                  Effect.provideService(Path.Path, path),
-                )
-              : [];
+          : yield* otherRepositories(thread, project);
       const tempDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-handoff-" }).pipe(
         Effect.mapError(
           (cause) =>
@@ -749,23 +803,7 @@ const make = Effect.gen(function* () {
         ),
       );
       const subagents = yield* subagentsOf(threadId);
-      const checkouts = new Map<string, string>();
-      for (const { child } of subagents.listed.toReversed()) {
-        if (
-          child?.worktreePath != null &&
-          child.worktreePath !== cwd &&
-          !checkouts.has(child.worktreePath)
-        ) {
-          checkouts.set(
-            child.worktreePath,
-            movedBranch(handoff.handoffId, checkouts.size, child.branch),
-          );
-        }
-      }
-      const requested = [
-        ...(thread.movedSubagentBranches ?? []).map((branch) => ({ branch })),
-        ...[...checkouts].map(([cwd, branch]) => ({ cwd, branch })),
-      ];
+      const requested = subagentBranchesOf(thread, subagents, handoff.handoffId, cwd);
       // The saved bundle can outlive its checkout. Only extra branches need commit ids
       // missing from the saved state. Confirm those moves before rebuilding their bundle.
       const saved = replaceBundle || recovery.upload ? undefined : handoff.sentBundle;
@@ -1510,6 +1548,141 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const copyTo: ThreadHandoff["Service"]["copyTo"] = Effect.fn("ThreadHandoff.copyTo")(function* (
+    threadId,
+    environmentId,
+    previous,
+  ) {
+    const { thread } = yield* threads
+      .getThreadRecords(threadId, [])
+      .pipe(Effect.mapError(notFound));
+    if (
+      thread.deletedAt !== null ||
+      thread.archivedAt !== null ||
+      thread.settledAt !== null ||
+      !isListedThreadLineage(thread.lineage) ||
+      thread.handoff?.state === "departing" ||
+      thread.handoff?.state === "departed" ||
+      (thread.linkOrigin !== undefined && linkOriginIsFenced(thread.linkOrigin))
+    ) {
+      return null;
+    }
+    if ((yield* conversation(threadId, [])).length === 0) return null;
+    const scope = scopeFor(thread);
+    const projectId = yield* remoteProject(scope, environmentId, thread, undefined);
+    const project = yield* projects.getById(thread.projectId).pipe(
+      Effect.map(Option.getOrUndefined),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const cwd = thread.worktreePath ?? project?.workspaceRoot;
+    const handoffId = (yield* random.uuidV4()).replaceAll("-", "");
+    const tempDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-standby-" }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ThreadHandoffError({
+            reason: "failed",
+            message: "No temp space for the copy.",
+            cause,
+          }),
+      ),
+    );
+    if (cwd === undefined || project === undefined) {
+      return yield* new ThreadHandoffError({
+        reason: "refused",
+        message: "The checkout for this copy is unavailable.",
+      });
+    }
+    const subagents = yield* subagentsOf(threadId);
+    const sha256 = (bytes: Uint8Array) =>
+      crypto.digest(Digest.sha256, bytes).pipe(Effect.map(Hex.encode), Effect.orDie);
+    const packed =
+      projectId === undefined
+        ? yield* HandoffScratch.pack(project.workspaceRoot, thread.worktreePath, tempDir).pipe(
+            Effect.flatMap((archive) =>
+              fileSystem.readFile(archive.bundlePath).pipe(
+                Effect.flatMap(sha256),
+                Effect.map((content) => ({ ...archive, content })),
+                Effect.mapError(
+                  (cause) =>
+                    new ThreadHandoffError({
+                      reason: "failed",
+                      message: "Could not read the No project folder.",
+                      cause,
+                    }),
+                ),
+              ),
+            ),
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          )
+        : yield* git
+            .pack({
+              cwd,
+              handoffId,
+              outDir: tempDir,
+              trackedFolders: yield* otherRepositories(thread, project),
+              extras: subagentBranchesOf(thread, subagents, handoffId, cwd),
+            })
+            .pipe(
+              Effect.mapError(
+                (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
+              ),
+            );
+    const extras = "extras" in packed ? packed.extras : [];
+    const messages = yield* conversation(threadId, subagentReports(subagents, extras));
+    const content = yield* sha256(
+      new TextEncoder().encode(
+        encodeJson([
+          projectId,
+          thread.title,
+          thread.modelSelection,
+          thread.runtimeMode,
+          thread.interactionMode,
+          packed.content,
+          messages.map(({ role, text }) => [role, text]),
+          // Subagent branches are named after this attempt, which is no change to the work.
+        ]).replaceAll(handoffId.slice(0, 8), ""),
+      ),
+    );
+    if (content === previous) return content;
+    const attachmentId = yield* upload(scope, environmentId, packed);
+    yield* forwarding
+      .call(scope, ProjectToolkit.tools.t3_thread_standby, environmentId, {
+        source: { environmentId: hereId, threadId, handoffId },
+        title: thread.title,
+        modelSelection: thread.modelSelection,
+        runtimeMode: yield* modeWithinLink(environmentId, thread.runtimeMode),
+        interactionMode: thread.interactionMode,
+        messages,
+        ...("snapshot" in packed
+          ? {
+              projectId,
+              bundle: {
+                attachmentId,
+                branch: packed.branch,
+                tip: packed.tip,
+                snapshot: packed.snapshot,
+              },
+              subagentBranches: extras.flatMap(({ branch, commit }) =>
+                commit === null ? [] : [{ branch, commit }],
+              ),
+            }
+          : { scratch: attachmentId }),
+      })
+      .pipe(
+        // The next try uploads again, so this one must not wait there for the daily sweep.
+        Effect.tapError(() =>
+          forwarding
+            .call(scope, AttachmentToolkit.tools.t3_attachment_discard, environmentId, {
+              attachmentId,
+            })
+            .pipe(Effect.ignore),
+        ),
+        Effect.mapError(fromRemote),
+      );
+    return content;
+  }, Effect.scoped);
+
   /** A pending move whose turn ended departs; one a restart cut short is settled. */
   const settle = Effect.fn("ThreadHandoff.settle")(
     function* (threadId: ThreadId) {
@@ -1603,7 +1776,7 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.ignoreCause({ log: true })),
     );
 
-  return ThreadHandoff.of({ options, propose, start, cancel, adopt, start_, settle });
+  return ThreadHandoff.of({ options, propose, start, cancel, adopt, copyTo, start_, settle });
 });
 
 export const layer = Layer.effect(ThreadHandoff, make);

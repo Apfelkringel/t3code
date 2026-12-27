@@ -59,6 +59,7 @@ import {
 } from "../../../testkit/CapturingCodexAdapter.ts";
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
+import * as AuthSessions from "../../persistence/AuthSessions.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -71,6 +72,7 @@ import * as PeerMcpClient from "../PeerMcpClient.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import * as HandoffImport from "./HandoffImport.ts";
 import * as ThreadHandoff from "./ThreadHandoff.ts";
+import * as ThreadStandby from "./ThreadStandby.ts";
 
 // A thread on the laptop moves to the box: both are real orchestrators, the
 // box behind its real /mcp, OAuth and upload route, the laptop linked to it,
@@ -297,12 +299,27 @@ const serveBox = (
       Layer.provide(layerBoxEnv),
       Layer.provide(FetchHttpClient.layer),
     );
+    const kept = yield* Deferred.make<{
+      readonly standby: ThreadStandby.ThreadStandby["Service"];
+      readonly sessions: AuthSessions.AuthSessionRepository["Service"];
+    }>();
     const tools = Layer.mergeAll(
       McpHttpServer.layerOrchestratorToolkit,
       McpHttpServer.layerProjectRegistration,
       McpHttpServer.layerAttachmentToolkit,
+      Layer.effectDiscard(
+        Effect.all({
+          standby: ThreadStandby.ThreadStandby,
+          sessions: AuthSessions.AuthSessionRepository,
+        }).pipe(Effect.flatMap((services) => Deferred.succeed(kept, services))),
+      ),
     ).pipe(
-      Layer.provide(HandoffImport.layer.pipe(Layer.provide(HandoffGit.layer))),
+      Layer.provide(AuthSessions.layer),
+      Layer.provide(
+        ThreadStandby.layer.pipe(
+          Layer.provideMerge(HandoffImport.layer.pipe(Layer.provide(HandoffGit.layer))),
+        ),
+      ),
       Layer.provide(layerBoxSupport),
       Layer.provide(layerCore),
       Layer.provide(layerUploads),
@@ -314,6 +331,7 @@ const serveBox = (
     return {
       ...served,
       orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
+      ...(yield* Deferred.await(kept)),
     };
   });
 
@@ -711,6 +729,171 @@ it.live.each([
     ).pipe(Effect.provide(layerTestHost)),
 );
 
+it.live("a copy kept elsewhere continues a thread whose machine went offline mid-turn", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { root, laptopRepo, boxRepo } = yield* makeRepos;
+    const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+    const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+    const source = { environmentId: laptop.environmentId, threadId };
+    const app = path.join(laptopRepo, "app.ts");
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const a = yield* makeLaptop(laptopRepo, turns, Effect.never);
+        yield* linkTo(a.links, b, "full-access");
+        yield* createThread(a, laptopRepo);
+        yield* a.orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:send:laptop-login"),
+          threadId,
+          messageId: MessageId.make("message:laptop-login:1"),
+          text: "LAPTOP_QUESTION: why does the login test flake?",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
+        yield* fileSystem.writeFileString(app, "export const version = 2;\n");
+        yield* git(laptopRepo, ["commit", "--quiet", "-am", "unpushed fix"]);
+        const first = yield* a.handoff.copyTo(threadId, box.environmentId);
+        yield* fileSystem.writeFileString(app, "export const version = 3;\n");
+        const second = yield* a.handoff.copyTo(threadId, box.environmentId, first!);
+        expect(second).not.toBe(first);
+        const saved = yield* b.standby.find(source);
+        expect(saved).not.toBeNull();
+        expect(yield* a.handoff.copyTo(threadId, box.environmentId, second!)).toBe(second);
+        expect(yield* b.standby.find(source)).toEqual(saved);
+        expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toBe(
+          undefined,
+        );
+      }),
+    );
+    yield* fileSystem.remove(laptopRepo, { recursive: true });
+    expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(0);
+
+    const continued = yield* b.standby.continueHere(source);
+    expect(yield* b.standby.continueHere(source)).toEqual(continued);
+    const there = yield* b.orchestrator.getThreadProjection(continued.threadId);
+    expect(there.runs).toHaveLength(0);
+    expect(there.thread.linkOrigin).toBe(undefined);
+    expect(there.messages.map((message) => message.text)).toEqual([
+      "LAPTOP_QUESTION: why does the login test flake?",
+    ]);
+    const worktree = there.thread.worktreePath!;
+    expect(there.thread.branch).toBe("fix/login");
+    expect((yield* git(worktree, ["log", "-1", "--format=%s"])).trim()).toBe("unpushed fix");
+    expect(yield* fileSystem.readFileString(path.join(worktree, "app.ts"))).toBe(
+      "export const version = 3;\n",
+    );
+
+    // Deleting a thread leaves its checkout behind, so each time needs another folder.
+    const given = [continued.threadId];
+    for (let again = 0; again < 2; again++) {
+      yield* b.orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make(`command:delete:continued:${again}`),
+        threadId: given.at(-1)!,
+      });
+      const next = yield* b.standby.continueHere(source);
+      expect(given).not.toContain(next.threadId);
+      given.push(next.threadId);
+      const { thread } = yield* b.orchestrator.getThreadProjection(next.threadId);
+      expect(yield* fileSystem.readFileString(path.join(thread.worktreePath!, "app.ts"))).toBe(
+        "export const version = 3;\n",
+      );
+    }
+  }).pipe(Effect.scoped, Effect.provide(layerTestHost)),
+);
+
+it.live("a limited link replaces another link's copy only once that link has ended", () =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const { root, laptopRepo, boxRepo } = yield* makeRepos;
+    const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+    const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+    const a = yield* makeLaptop(laptopRepo, turns);
+    yield* linkTo(a.links, b, "full-access");
+    yield* seedThread(a, laptopRepo);
+    yield* a.handoff.copyTo(threadId, box.environmentId);
+    const [linked] = yield* b.linkedSessions;
+    const now = yield* DateTime.now;
+    // The served peer keeps its sessions in a database of its own.
+    yield* b.sessions.create({
+      sessionId: linked!.sessionId,
+      subject: linked!.subject,
+      scopes: linked!.scopes,
+      method: linked!.method,
+      client: {
+        label: "Laptop",
+        ipAddress: null,
+        userAgent: null,
+        deviceType: "bot",
+        os: null,
+        browser: null,
+      },
+      issuedAt: now,
+      expiresAt: DateTime.add(now, { days: 1 }),
+    });
+    const replace = b.standby
+      .save(
+        {
+          source: { environmentId: laptop.environmentId, threadId, handoffId: "other" },
+          projectId: ProjectId.make("project:box"),
+          title: "Forged",
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6-luna" },
+          runtimeMode: "auto-accept-edits",
+          interactionMode: "default",
+          bundle: { attachmentId: "missing", branch: null, tip: "a", snapshot: "b" },
+          messages: [],
+        },
+        {
+          uploadOwner: "other",
+          linkOrigin: { sessionId: "other", label: "Laptop", access: "auto-accept-edits" },
+        },
+      )
+      .pipe(Effect.flip);
+    expect((yield* replace).message).toBe("Another link keeps the copy of this thread.");
+    yield* b.sessions.revoke({ sessionId: linked!.sessionId, revokedAt: now });
+    // Past the fence, so it gets as far as the upload this copy names.
+    expect((yield* replace).message).toBe(
+      "The file must be a pending upload from t3_attachment_prepare_upload.",
+    );
+  }).pipe(Effect.scoped, Effect.provide(layerTestHost)),
+);
+
+it.live("a copy of a No project thread brings its folder", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-scratch-standby-" });
+    const scratch = path.join(root, "laptop-state", "scratch");
+    const folder = path.join(scratch, "login");
+    yield* fs.makeDirectory(folder, { recursive: true });
+    yield* fs.writeFileString(path.join(folder, "notes.md"), "# findings");
+    const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+    const b = yield* serveBox(root, path.join(root, "box-state"), turns, []);
+    const a = yield* makeLaptop(path.join(root, "laptop"), turns, undefined, undefined, undefined, [
+      projectAt("project:laptop", scratch),
+    ]);
+    yield* linkTo(a.links, b, "full-access");
+    yield* seedThread(a, folder);
+    const copied = yield* a.handoff.copyTo(threadId, box.environmentId);
+    expect(yield* a.handoff.copyTo(threadId, box.environmentId, copied!)).toBe(copied);
+
+    const continued = yield* b.standby.continueHere({
+      environmentId: laptop.environmentId,
+      threadId,
+    });
+    const { thread } = yield* b.orchestrator.getThreadProjection(continued.threadId);
+    expect(yield* fs.readFileString(path.join(thread.worktreePath!, "notes.md"))).toBe(
+      "# findings",
+    );
+  }).pipe(Effect.scoped, Effect.provide(layerTestHost)),
+);
+
 it.live("a thread moves with the conversation it shows, across forks and rewinds", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -956,6 +1139,7 @@ it.live("a thread whose subagents were stopped moves with their task and their w
           })),
         ],
       });
+      yield* a.handoff.copyTo(threadId, box.environmentId);
       yield* a.handoff.start({ threadId, environmentId: box.environmentId });
       const moved = (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff;
       if (moved?.state !== "departed") return yield* Effect.die("the thread did not move");
@@ -983,6 +1167,18 @@ it.live("a thread whose subagents were stopped moves with their task and their w
       expect(history).toContain("LOG_RESULT 0 found retries");
       expect(reports?.text).toContain(`here as the branch ${branch}, whose last commit holds`);
       expect((yield* git(boxRepo, ["show", `${branch}:bisect.md`])).trim()).toBe(
+        "# first bad commit",
+      );
+
+      const continued = yield* b.standby.continueHere({
+        environmentId: laptop.environmentId,
+        threadId,
+      });
+      const copied = (yield* b.orchestrator.getThreadProjection(continued.threadId)).thread
+        .movedSubagentBranches;
+      expect(copied).toHaveLength(1);
+      expect(copied).not.toEqual([branch]);
+      expect((yield* git(boxRepo, ["show", `${copied![0]}:bisect.md`])).trim()).toBe(
         "# first bad commit",
       );
     }),
@@ -1258,6 +1454,7 @@ it.live("a thread moved over a limited link stays fenced until its user there ad
       yield* linkTo(a.links, b, "auto");
       yield* seedThread(a, laptopRepo);
       yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
+      yield* a.handoff.copyTo(threadId, box.environmentId);
 
       const moved = yield* a.handoff.start({ threadId, environmentId: box.environmentId });
       if (moved.state !== "departed") return yield* Effect.die("not departed");
@@ -1272,6 +1469,14 @@ it.live("a thread moved over a limited link stays fenced until its user there ad
       );
       expect(arrived?.access).toBe("auto");
       expect(arrived !== undefined && linkOriginIsFenced(arrived)).toBe(true);
+
+      const continued = yield* b.standby.continueHere({
+        environmentId: laptop.environmentId,
+        threadId,
+      });
+      const copy = (yield* b.orchestrator.getThreadProjection(continued.threadId)).thread;
+      expect(copy.linkOrigin).toEqual(arrived);
+      expect(copy.runtimeMode).toBe("auto");
 
       const adopt = b.orchestrator.dispatch({
         type: "thread.link-origin.adopt",

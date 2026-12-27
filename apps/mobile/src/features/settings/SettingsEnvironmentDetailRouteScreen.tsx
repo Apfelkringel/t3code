@@ -42,6 +42,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { ThreadStandbySection } from "./components/ThreadStandbySection";
 import {
   canMaintainEnvironment,
   canUpdateEnvironmentProvider,
@@ -272,6 +273,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
               />
             </SettingsSection>
             {connected ? <SharedThreadsSection environmentId={environmentId} /> : null}
+            {connected ? <ThreadStandbySection environmentId={environmentId} /> : null}
             {outdated ? (
               <OutdatedServerUpdateSection
                 environmentId={environmentId}

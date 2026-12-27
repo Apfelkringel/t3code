@@ -1212,6 +1212,15 @@
       }
     ]
   ],
+  "2fa0ce77667e3a83": "Copies hors ligne",
+  "32b005232bad47a2": "Conserve sur une machine liée une copie à jour des fils de cette machine et de leur code. Si celle-ci passe hors ligne, ouvrez un fil pour le poursuivre là-bas.",
+  "7e7bc58dce32e086": ["Enregistré ", ["unit", "select", { "hours": ["il y a ", ["count"], " h"], "minutes": ["il y a ", ["count"], " min"], "now": "à l’instant", "other": ["il y a ", ["count"], " j"] }], ". Le travail ultérieur se trouve uniquement sur la machine hors ligne."],
+  "180aaf390269d83a": ["Dernière copie ", ["unit", "select", { "hours": ["il y a ", ["count"], " h"], "minutes": ["il y a ", ["count"], " min"], "now": "à l’instant", "other": ["il y a ", ["count"], " j"] }]],
+  "13b27653c3082d7a": [["machine"], " a une copie de ce fil"],
+  "96a6eae064901604": ["Continuer sur ", ["machine"]],
+  "71381997f258cdcc": "Impossible de poursuivre le fil",
+  "ebfd003d9bc42567": [["count", "plural", { "one": [["count"], " fil n’est pas copié"], "many": [["count"], " fils ne sont pas copiés"], "other": [["count"], " fils ne sont pas copiés"] }], ": ", ["reason"]],
+  "239ce6c6d6e3e381": "Aucun fil copié pour l’instant",
   "435de8cfdaf4f8f6": [["total", "plural", { "one": [["live"], " agent sur ", ["total"], " en cours"], "other": [["live"], " agents sur ", ["total"], " en cours"] }]],
   "fdef871fce25764a": [["count", "plural", { "one": [["count"], " agent terminé"], "other": [["count"], " agents terminés"] }]],
   "7ac271fd763812bc": "Message en file d’attente",
@@ -11861,6 +11870,7 @@
   "f3ad6fb1c4a347e5": "localhost loopback redirection de ports ouvrir sur cet appareil onglets navigateur diffusion sécurité port forwarding",
   "c9830652a255727f": "connexions serveur backend local accès distant autorisations administratives portée liens d’appairage code qr clients autorisés sessions révoquer point de terminaison",
   "7a08bf5ecf7df3eb": "associer pair autre machine vps agents y travaillent transfert code d’appairage",
+  "5572fa681a3408b7": "copies hors ligne secours sauvegarde continuer fils",
   "e20f0878193be8ee": "ajouter appairer backend hôte code ssh config agent tunnel enregistré t3 connect",
   "4bfcc5874edbfbc4": "Répartition de charge",
   "71d313d6073a3f20": "automatique machine environnement ressources cpu mémoire capacité préférence poids projets partagés",

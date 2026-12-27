@@ -143,6 +143,16 @@ If the other machine has one of these subagent branches checked out at a differe
 
 Over a link with less than full access, the thread arrives limited the way that link's delegated work is: it runs at most in the link's mode, and its agent cannot change your other threads there or use that machine's links. Moving it from an app that is also connected to the other machine lifts this. Otherwise open the thread there and choose **Make it a normal thread**.
 
+### Continue a thread while its machine is offline
+
+A machine that is off cannot hand over its threads, so let a linked one keep copies while it is on. On the machine whose threads you want to keep available, choose a linked machine under **Settings → Environments → Linked environments → Offline copies**. On mobile, open the machine under **Settings → Environments** instead. The link needs more than read-only access, and both machines need this version of T3 Code.
+
+From then on, every unsettled thread is copied when a turn ends, and about once a minute while one runs. A copy holds the conversation and the code: commits you have not pushed, uncommitted edits and new files. The setting shows when the last copy was made and why a thread could not be copied. The limits of [moving a thread](#continue-a-thread-on-another-machine) apply: ignored files such as `.env` and attachments stay behind, a copy can hold up to 50 MB, and the project must exist on the other machine.
+
+When the machine goes offline, open the thread in an app that is also connected to the other machine and choose **Continue on …**. The thread opens there from its last copy and waits for your message. Over a link with less than full access it arrives limited, as after a move. It is a separate thread: the original may still be running behind a lost connection, so it stays as it is and nothing is merged when its machine returns. Work after the last copy is only on the original.
+
+A copy that has not changed for 90 days is deleted. Turning the setting off stops new copies and leaves the existing ones until then.
+
 ## Manage or revoke access
 
 Manage pairing links and active client sessions in **Settings → Sharing & access** or via `t3 auth --help`.

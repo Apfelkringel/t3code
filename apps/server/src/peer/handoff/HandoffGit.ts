@@ -51,6 +51,8 @@ export interface HandoffPackage {
   readonly tip: string;
   /** A commit on top of `tip` holding the working tree, untracked files included. */
   readonly snapshot: string;
+  /** Equal for two packages of the same branch tip, staging and working tree. */
+  readonly content: string;
   /** The remote commit the bundle builds on, for a peer to fetch when it lacks it. */
   readonly baseRemoteUrl: string | null;
   /** Whether the work holds Git LFS pointers; the files they stand for come from the remote. */
@@ -74,6 +76,8 @@ export interface HandoffExtra {
   readonly separateIndex?: boolean;
   readonly lfs?: boolean;
   readonly left?: string;
+  /** Names the same work whenever it is packed; `commit` changes with each pack. */
+  readonly content?: string;
 }
 
 /** Branches a move makes there for work that came from a subagent's own checkout. */
@@ -1425,6 +1429,7 @@ const make = Effect.gen(function* () {
       lfs,
       uncommitted: taken.uncommitted,
       separateIndex: taken.staged !== null,
+      content: [tip, taken.indexTree, taken.tree].join(" "),
     };
   });
 
@@ -1598,6 +1603,13 @@ const make = Effect.gen(function* () {
       branch,
       tip,
       snapshot,
+      content: [
+        branch ?? "",
+        tip,
+        indexTree,
+        tree,
+        ...extras.map((extra) => extra.content ?? extra.commit ?? ""),
+      ].join("\n"),
       baseRemoteUrl: baseRemote?.url ?? null,
       lfs,
       extras,

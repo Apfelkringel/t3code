@@ -4593,6 +4593,15 @@
       }
     ]
   ],
+  "2fa0ce77667e3a83": "Kopie offline",
+  "32b005232bad47a2": "Przechowuje na połączonym komputerze aktualną kopię wątków tego komputera wraz z kodem. Gdy ten będzie offline, otwórz wątek, aby kontynuować go tam.",
+  "7e7bc58dce32e086": ["Zapisano ", ["unit", "select", { "hours": [["count"], " godz. temu"], "minutes": [["count"], " min temu"], "now": "przed chwilą", "other": [["count"], " d temu"] }], ". Późniejsza praca jest tylko na komputerze offline."],
+  "180aaf390269d83a": ["Ostatnia kopia ", ["unit", "select", { "hours": [["count"], " godz. temu"], "minutes": [["count"], " min temu"], "now": "przed chwilą", "other": [["count"], " d temu"] }]],
+  "13b27653c3082d7a": [["machine"], " ma kopię tego wątku"],
+  "96a6eae064901604": ["Kontynuuj na ", ["machine"]],
+  "71381997f258cdcc": "Nie udało się kontynuować wątku",
+  "ebfd003d9bc42567": [["count", "plural", { "one": [["count"], " wątek nie jest skopiowany"], "few": [["count"], " wątki nie są skopiowane"], "many": [["count"], " wątków nie jest skopiowanych"], "other": [["count"], " wątku nie jest skopiowane"] }], ": ", ["reason"]],
+  "239ce6c6d6e3e381": "Nie skopiowano jeszcze żadnego wątku",
   "435de8cfdaf4f8f6": [["total", "plural", { "few": [["live"], " z ", ["total"], " agentów pracuje"], "many": [["live"], " z ", ["total"], " agentów pracuje"], "one": [["live"], " z ", ["total"], " agenta pracuje"], "other": [["live"], " z ", ["total"], " agentów pracuje"] }]],
   "fdef871fce25764a": [["count", "plural", { "few": [["count"], " agenty gotowe"], "many": [["count"], " agentów gotowych"], "one": [["count"], " agent gotowy"], "other": [["count"], " agentów gotowych"] }]],
   "45fefda8ed839d5d": "Nie udało się zsynchronizować wątku.",
@@ -7890,6 +7899,7 @@
   "0c6a492b49c4667c": ["Zarządzaj ", ["provider"]],
   "bd8c6798c25a4b73": ["Dostawcy kontroli wersji · ", ["environment"]],
   "c73b6841a79e2e6d": ["Proponuj ", ["provider"], " przy dodawaniu lub publikowaniu projektu"],
+  "b585750ca136f35d": "Niepowiązane",
   "7b43c9e41d7bb5eb": "Nazwa nowej gałęzi",
   "795d309da3ee9571": "Gałąź bazowa worktree",
   "f85f86d550f7586e": "Nazwa gałęzi worktree",

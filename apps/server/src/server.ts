@@ -124,6 +124,8 @@ import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as HandoffGit from "./peer/handoff/HandoffGit.ts";
 import * as HandoffImport from "./peer/handoff/HandoffImport.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
+import * as ThreadStandby from "./peer/handoff/ThreadStandby.ts";
+import * as ThreadStandbySync from "./peer/handoff/ThreadStandbySync.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
@@ -1090,6 +1092,10 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
   ),
+  // Keeps the standby environment's copies of the threads here current.
+  Layer.effectDiscard(
+    ThreadStandbySync.ThreadStandbySync.pipe(Effect.flatMap((standby) => standby.start())),
+  ),
   // Shares the WebSocket's ProviderMaintenanceRunner, so its updates queue behind manual ones.
   ProviderAutoUpdate.layer,
 ).pipe(
@@ -1109,10 +1115,15 @@ const layerMakeRoutes = Layer.mergeAll(
   // Moving a thread to a linked environment, from Settings, menus and agents,
   // and applying one moved here (t3_thread_import).
   Layer.provide(
-    Layer.merge(
-      ThreadHandoff.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
-      HandoffImport.layer,
-    ).pipe(Layer.provideMerge(HandoffGit.layer)),
+    Layer.merge(ThreadStandbySync.layer, ThreadStandby.layer).pipe(
+      Layer.provideMerge(
+        Layer.merge(
+          ThreadHandoff.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+          HandoffImport.layer,
+        ),
+      ),
+      Layer.provideMerge(HandoffGit.layer),
+    ),
   ),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
   Layer.provide(layerPullRequestService),

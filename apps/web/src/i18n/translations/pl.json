@@ -1569,6 +1569,15 @@
       }
     ]
   ],
+  "2fa0ce77667e3a83": "Kopie offline",
+  "32b005232bad47a2": "Przechowuje na połączonym komputerze aktualną kopię wątków tego komputera wraz z kodem. Gdy ten będzie offline, otwórz wątek, aby kontynuować go tam.",
+  "7e7bc58dce32e086": ["Zapisano ", ["unit", "select", { "hours": [["count"], " godz. temu"], "minutes": [["count"], " min temu"], "now": "przed chwilą", "other": [["count"], " d temu"] }], ". Późniejsza praca jest tylko na komputerze offline."],
+  "180aaf390269d83a": ["Ostatnia kopia ", ["unit", "select", { "hours": [["count"], " godz. temu"], "minutes": [["count"], " min temu"], "now": "przed chwilą", "other": [["count"], " d temu"] }]],
+  "13b27653c3082d7a": [["machine"], " ma kopię tego wątku"],
+  "96a6eae064901604": ["Kontynuuj na ", ["machine"]],
+  "71381997f258cdcc": "Nie udało się kontynuować wątku",
+  "ebfd003d9bc42567": [["count", "plural", { "one": [["count"], " wątek nie jest skopiowany"], "few": [["count"], " wątki nie są skopiowane"], "many": [["count"], " wątków nie jest skopiowanych"], "other": [["count"], " wątku nie jest skopiowane"] }], ": ", ["reason"]],
+  "239ce6c6d6e3e381": "Nie skopiowano jeszcze żadnego wątku",
   "435de8cfdaf4f8f6": [["total", "plural", { "few": [["live"], " z ", ["total"], " agentów pracuje"], "many": [["live"], " z ", ["total"], " agentów pracuje"], "one": [["live"], " z ", ["total"], " agenta pracuje"], "other": [["live"], " z ", ["total"], " agentów pracuje"] }]],
   "fdef871fce25764a": [["count", "plural", { "few": [["count"], " agenci gotowi"], "many": [["count"], " agentów gotowych"], "one": [["count"], " agent gotowy"], "other": [["count"], " agentów gotowych"] }]],
   "7ac271fd763812bc": "Wiadomość w kolejce",
@@ -12492,6 +12501,7 @@
   "f3ad6fb1c4a347e5": "localhost loopback przekazywanie portów otwórz na tym urządzeniu karty przeglądarki strumień bezpieczeństwo",
   "c9830652a255727f": "połączenia serwer backend lokalny zdalny dostęp administracyjne uprawnienia zakres parowanie linki kod qr autoryzowani klienci sesje cofnij punkt końcowy",
   "7a08bf5ecf7df3eb": "link peer inna maszyna vps agenci praca tam przekazanie kod parowania",
+  "5572fa681a3408b7": "kopie offline zapas kopia zapasowa kontynuuj wątki",
   "e20f0878193be8ee": "dodaj sparuj backend host kod ssh konfiguracja agent tunel zapisany t3 connect",
   "4bfcc5874edbfbc4": "Równoważenie obciążenia",
   "71d313d6073a3f20": "automatyczne maszyna środowisko zasoby cpu pamięć pojemność preferencja waga współdzielone projekty",

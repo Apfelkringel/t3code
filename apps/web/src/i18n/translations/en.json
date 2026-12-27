@@ -1183,6 +1183,15 @@
       }
     ]
   ],
+  "2fa0ce77667e3a83": "Offline copies",
+  "32b005232bad47a2": "Keeps a current copy of this machine's threads and their code on a linked machine. When this one goes offline, open a thread to continue it there.",
+  "7e7bc58dce32e086": ["Saved ", ["unit", "select", { "hours": [["count"], "h ago"], "minutes": [["count"], "m ago"], "now": "just now", "other": [["count"], "d ago"] }], ". Later work is only on the offline machine."],
+  "180aaf390269d83a": ["Last copy ", ["unit", "select", { "hours": [["count"], "h ago"], "minutes": [["count"], "m ago"], "now": "just now", "other": [["count"], "d ago"] }]],
+  "13b27653c3082d7a": [["machine"], " has a copy of this thread"],
+  "96a6eae064901604": ["Continue on ", ["machine"]],
+  "71381997f258cdcc": "Could not continue the thread",
+  "ebfd003d9bc42567": [["count", "plural", { "one": [["count"], " thread is not copied"], "other": [["count"], " threads are not copied"] }], ": ", ["reason"]],
+  "239ce6c6d6e3e381": "No thread copied yet",
   "435de8cfdaf4f8f6": [["total", "plural", { "one": [["live"], " of ", ["total"], " agent working"], "other": [["live"], " of ", ["total"], " agents working"] }]],
   "fdef871fce25764a": [["count", "plural", { "one": [["count"], " agent done"], "other": [["count"], " agents done"] }]],
   "7ac271fd763812bc": "Queued message",
@@ -11268,6 +11277,7 @@
   "f3ad6fb1c4a347e5": "localhost loopback port forwarding open on this device browser tabs stream security",
   "c9830652a255727f": "connections server backend local remote access administrative permissions scope pairing links qr code authorized clients sessions revoke endpoint",
   "7a08bf5ecf7df3eb": "link peer another machine vps agents work there handoff pairing code",
+  "5572fa681a3408b7": "offline copies standby backup continue threads",
   "e20f0878193be8ee": "add pair backend host code ssh config agent tunnel saved t3 connect",
   "4bfcc5874edbfbc4": "Load balancing",
   "71d313d6073a3f20": "automatic machine environment resources cpu memory capacity preference weight shared projects",

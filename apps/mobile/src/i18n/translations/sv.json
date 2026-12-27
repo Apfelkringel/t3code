@@ -4280,6 +4280,15 @@
       }
     ]
   ],
+  "2fa0ce77667e3a83": "Offlinekopior",
+  "32b005232bad47a2": "Håller en aktuell kopia av den här datorns trådar och deras kod på en länkad dator. När den här är offline öppnar du en tråd för att fortsätta den där.",
+  "7e7bc58dce32e086": ["Sparad ", ["unit", "select", { "hours": ["för ", ["count"], " tim sedan"], "minutes": ["för ", ["count"], " min sedan"], "now": "nyss", "other": ["för ", ["count"], " d sedan"] }], ". Senare arbete finns bara på datorn som är offline."],
+  "180aaf390269d83a": ["Senaste kopian ", ["unit", "select", { "hours": ["för ", ["count"], " tim sedan"], "minutes": ["för ", ["count"], " min sedan"], "now": "nyss", "other": ["för ", ["count"], " d sedan"] }]],
+  "13b27653c3082d7a": [["machine"], " har en kopia av den här tråden"],
+  "96a6eae064901604": ["Fortsätt på ", ["machine"]],
+  "71381997f258cdcc": "Det gick inte att fortsätta tråden",
+  "ebfd003d9bc42567": [["count", "plural", { "one": [["count"], " tråd är inte kopierad"], "other": [["count"], " trådar är inte kopierade"] }], ": ", ["reason"]],
+  "239ce6c6d6e3e381": "Ingen tråd kopierad ännu",
   "435de8cfdaf4f8f6": [["total", "plural", { "one": [["live"], " av ", ["total"], " agent arbetar"], "other": [["live"], " av ", ["total"], " agenter arbetar"] }]],
   "fdef871fce25764a": [["count", "plural", { "one": [["count"], " agent klar"], "other": [["count"], " agenter klara"] }]],
   "45fefda8ed839d5d": "Kunde inte synkronisera tråden.",
@@ -7128,6 +7137,7 @@
   "0c6a492b49c4667c": ["Hantera ", ["provider"]],
   "bd8c6798c25a4b73": ["Leverantörer för versionshantering · ", ["environment"]],
   "c73b6841a79e2e6d": ["Erbjud ", ["provider"], " när ett projekt läggs till eller publiceras"],
+  "b585750ca136f35d": "Inte länkat",
   "7b43c9e41d7bb5eb": "Namn på ny gren",
   "795d309da3ee9571": "Basgren för worktree",
   "f85f86d550f7586e": "Grennamn för worktree",

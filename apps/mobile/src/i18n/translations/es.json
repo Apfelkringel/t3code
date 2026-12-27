@@ -4267,6 +4267,15 @@
       }
     ]
   ],
+  "2fa0ce77667e3a83": "Copias sin conexión",
+  "32b005232bad47a2": "Mantiene en un equipo vinculado una copia actualizada de los hilos de este equipo y de su código. Si este se queda sin conexión, abre un hilo para continuarlo allí.",
+  "7e7bc58dce32e086": ["Guardado ", ["unit", "select", { "hours": ["hace ", ["count"], " h"], "minutes": ["hace ", ["count"], " min"], "now": "ahora mismo", "other": ["hace ", ["count"], " d"] }], ". El trabajo posterior solo está en el equipo sin conexión."],
+  "180aaf390269d83a": ["Última copia ", ["unit", "select", { "hours": ["hace ", ["count"], " h"], "minutes": ["hace ", ["count"], " min"], "now": "ahora mismo", "other": ["hace ", ["count"], " d"] }]],
+  "13b27653c3082d7a": [["machine"], " tiene una copia de este hilo"],
+  "96a6eae064901604": ["Continuar en ", ["machine"]],
+  "71381997f258cdcc": "No se pudo continuar el hilo",
+  "ebfd003d9bc42567": [["count", "plural", { "one": [["count"], " hilo no está copiado"], "many": [["count"], " hilos no están copiados"], "other": [["count"], " hilos no están copiados"] }], ": ", ["reason"]],
+  "239ce6c6d6e3e381": "Aún no se ha copiado ningún hilo",
   "435de8cfdaf4f8f6": [["total", "plural", { "one": [["live"], " de ", ["total"], " agente trabajando"], "other": [["live"], " de ", ["total"], " agentes trabajando"] }]],
   "fdef871fce25764a": [["count", "plural", { "one": [["count"], " agente terminado"], "other": [["count"], " agentes terminados"] }]],
   "45fefda8ed839d5d": "No se pudo sincronizar el hilo.",
@@ -7364,6 +7373,7 @@
   "0c6a492b49c4667c": ["Gestionar ", ["provider"]],
   "bd8c6798c25a4b73": ["Proveedores de control de versiones · ", ["environment"]],
   "c73b6841a79e2e6d": ["Ofrecer ", ["provider"], " al añadir o publicar un proyecto"],
+  "b585750ca136f35d": "No vinculado",
   "7b43c9e41d7bb5eb": "Nombre de la nueva rama",
   "795d309da3ee9571": "Rama base del worktree",
   "f85f86d550f7586e": "Nombre de la rama del worktree",

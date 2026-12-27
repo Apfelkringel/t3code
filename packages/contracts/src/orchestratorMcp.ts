@@ -951,6 +951,21 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
 });
 export type OrchestratorMcpThreadImportInput = typeof OrchestratorMcpThreadImportInput.Type;
 
+/** A copy of a thread another environment keeps in case the one it runs on goes offline. */
+export const OrchestratorMcpThreadStandbyInput = Schema.Struct({
+  source: OrchestratorMcpThreadImportInput.fields.source,
+  projectId: OrchestratorMcpThreadImportInput.fields.projectId,
+  scratch: OrchestratorMcpThreadImportInput.fields.scratch,
+  title: OrchestratorMcpThreadImportInput.fields.title,
+  modelSelection: ModelSelection,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+  bundle: OrchestratorMcpThreadImportInput.fields.bundle,
+  subagentBranches: OrchestratorMcpThreadImportInput.fields.subagentBranches,
+  messages: OrchestratorMcpThreadImportInput.fields.messages,
+});
+export type OrchestratorMcpThreadStandbyInput = typeof OrchestratorMcpThreadStandbyInput.Type;
+
 /** The message that starts a moved thread's first turn where it landed. */
 export const threadMoveMessageId = (threadId: ThreadId) => MessageId.make(`${threadId}:continue`);
 

@@ -4270,6 +4270,15 @@
       }
     ]
   ],
+  "2fa0ce77667e3a83": "Copies hors ligne",
+  "32b005232bad47a2": "Conserve sur une machine liée une copie à jour des fils de cette machine et de leur code. Si celle-ci passe hors ligne, ouvrez un fil pour le poursuivre là-bas.",
+  "7e7bc58dce32e086": ["Enregistré ", ["unit", "select", { "hours": ["il y a ", ["count"], " h"], "minutes": ["il y a ", ["count"], " min"], "now": "à l’instant", "other": ["il y a ", ["count"], " j"] }], ". Le travail ultérieur se trouve uniquement sur la machine hors ligne."],
+  "180aaf390269d83a": ["Dernière copie ", ["unit", "select", { "hours": ["il y a ", ["count"], " h"], "minutes": ["il y a ", ["count"], " min"], "now": "à l’instant", "other": ["il y a ", ["count"], " j"] }]],
+  "13b27653c3082d7a": [["machine"], " a une copie de ce fil"],
+  "96a6eae064901604": ["Continuer sur ", ["machine"]],
+  "71381997f258cdcc": "Impossible de poursuivre le fil",
+  "ebfd003d9bc42567": [["count", "plural", { "one": [["count"], " fil n’est pas copié"], "many": [["count"], " fils ne sont pas copiés"], "other": [["count"], " fils ne sont pas copiés"] }], ": ", ["reason"]],
+  "239ce6c6d6e3e381": "Aucun fil copié pour l’instant",
   "435de8cfdaf4f8f6": [["total", "plural", { "one": [["live"], " agent sur ", ["total"], " en cours"], "other": [["live"], " agents sur ", ["total"], " en cours"] }]],
   "fdef871fce25764a": [["count", "plural", { "one": [["count"], " agent terminé"], "other": [["count"], " agents terminés"] }]],
   "45fefda8ed839d5d": "Impossible de synchroniser le fil.",
@@ -7388,6 +7397,7 @@
   "0c6a492b49c4667c": ["Gérer ", ["provider"]],
   "bd8c6798c25a4b73": ["Fournisseurs de gestion de versions · ", ["environment"]],
   "c73b6841a79e2e6d": ["Proposer ", ["provider"], " lors de l’ajout ou de la publication d’un projet"],
+  "b585750ca136f35d": "Non associé",
   "7b43c9e41d7bb5eb": "Nom de la nouvelle branche",
   "795d309da3ee9571": "Branche de base du worktree",
   "f85f86d550f7586e": "Nom de branche du worktree",

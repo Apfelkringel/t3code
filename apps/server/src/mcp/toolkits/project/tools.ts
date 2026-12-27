@@ -22,6 +22,7 @@ import {
   OrchestratorMcpModelSelection,
   OrchestratorMcpThreadImportInput,
   OrchestratorMcpThreadImportResult,
+  OrchestratorMcpThreadStandbyInput,
 } from "@t3tools/contracts/orchestratorMcp";
 import {
   PROJECT_TRACKED_FOLDERS_MAX,
@@ -42,6 +43,7 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
+import * as ThreadStandby from "../../../peer/handoff/ThreadStandby.ts";
 import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -292,9 +294,27 @@ const ThreadImportTool = Tool.make("t3_thread_import", {
   // A linked environment's handoff calls this; nothing else is offered it.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 
+const ThreadStandbyTool = Tool.make("t3_thread_standby", {
+  ...shared,
+  description:
+    "Keep a copy of a thread that runs in the calling T3 Code environment, replacing its earlier copy. A user here can continue it while that environment is offline. Starts nothing.",
+  parameters: OrchestratorMcpThreadStandbyInput,
+  success: Schema.Struct({}),
+  dependencies: [
+    ...shared.dependencies,
+    ThreadStandby.ThreadStandby,
+    ProviderRegistry.ProviderRegistry,
+  ],
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, true)
+  // A linked environment's server calls this; nothing else is offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
+
 export const ProjectToolkit = Toolkit.make(
   ThreadLaunchTool,
   ThreadImportTool,
+  ThreadStandbyTool,
   ProjectListTool,
   ProjectReadTool,
   ProjectCreateTool,

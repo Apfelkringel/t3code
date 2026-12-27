@@ -45,6 +45,12 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   [`PeerThreadRelay`](../../apps/server/src/peer/PeerThreadRelay.ts) proxies the same stream format
   read-only so there is no second transcript schema to maintain.
 
+- **An offline copy forks, it never moves.** A move closes the source so one thread runs in one
+  place. [`ThreadStandby`](../../apps/server/src/peer/handoff/ThreadStandby.ts) cannot do that: the
+  source is unreachable, not proven stopped. Continuing a copy therefore starts an
+  independent thread by a person's action, starts no turn by itself, and keeps the fence of the
+  link that sent it.
+
 ## Hosted web is a client
 
 The hosted web app stores its connection catalog in the browser and connects directly to each

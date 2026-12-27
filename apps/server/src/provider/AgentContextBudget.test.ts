@@ -59,6 +59,7 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as HandoffGit from "../peer/handoff/HandoffGit.ts";
 import * as HandoffImport from "../peer/handoff/HandoffImport.ts";
 import * as ThreadHandoff from "../peer/handoff/ThreadHandoff.ts";
+import * as ThreadStandby from "../peer/handoff/ThreadStandby.ts";
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
 import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
@@ -305,9 +306,9 @@ const layerPeersAndHandoff = Layer.mergeAll(
   RemoteDelegation.layer,
   LaunchNotices.layer,
   ThreadHandoff.layer,
-  HandoffImport.layer,
+  ThreadStandby.layer,
   ThreadIssueService.layer,
-).pipe(Layer.provideMerge(layerPeerForwarding));
+).pipe(Layer.provideMerge(HandoffImport.layer), Layer.provideMerge(layerPeerForwarding));
 
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),

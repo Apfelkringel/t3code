@@ -672,6 +672,9 @@ export const WS_METHODS = {
   threadHandoffStart: "threadHandoff.start",
   threadHandoffCancel: "threadHandoff.cancel",
   threadHandoffAdopt: "threadHandoff.adopt",
+  threadStandbyFind: "threadStandby.find",
+  threadStandbyStatus: "threadStandby.status",
+  threadStandbyContinue: "threadStandby.continue",
   peerLinksLink: "peerLinks.link",
   peerLinksUnlink: "peerLinks.unlink",
   peerLinksAnswerRequest: "peerLinks.answerRequest",
@@ -1122,6 +1125,47 @@ const WsThreadHandoffCancelRpc = Rpc.make(WS_METHODS.threadHandoffCancel, {
 const WsThreadHandoffAdoptRpc = Rpc.make(WS_METHODS.threadHandoffAdopt, {
   payload: Schema.Struct({ threadId: ThreadId }),
   success: Schema.Struct({}),
+  error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
+});
+
+/** The thread as the environment it runs on names it. */
+const ThreadStandbySource = Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId });
+
+const ThreadStandbyCopy = Schema.Struct({
+  savedAt: Schema.String,
+  title: Schema.String,
+});
+export type ThreadStandbyCopy = typeof ThreadStandbyCopy.Type;
+
+/** Whether this environment keeps a copy of a thread whose own environment is offline. */
+const WsThreadStandbyFindRpc = Rpc.make(WS_METHODS.threadStandbyFind, {
+  payload: ThreadStandbySource,
+  success: Schema.Struct({ copy: Schema.NullOr(ThreadStandbyCopy) }),
+  error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
+});
+
+const ThreadStandbyStatus = Schema.Struct({
+  /** The environment this is about, which trails a change of the setting. */
+  environmentId: Schema.NullOr(EnvironmentId),
+  /** When a thread here was last copied since this server started. */
+  lastSavedAt: Schema.NullOr(Schema.String),
+  /** Threads whose latest state is not copied, and the newest reason. */
+  failed: Schema.Int,
+  lastError: Schema.NullOr(Schema.String),
+});
+export type ThreadStandbyStatus = typeof ThreadStandbyStatus.Type;
+
+/** How copying this environment's threads to its standby goes. */
+const WsThreadStandbyStatusRpc = Rpc.make(WS_METHODS.threadStandbyStatus, {
+  payload: Schema.Struct({}),
+  success: ThreadStandbyStatus,
+  error: EnvironmentAuthorizationError,
+});
+
+/** Starts an independent thread here from that copy. */
+const WsThreadStandbyContinueRpc = Rpc.make(WS_METHODS.threadStandbyContinue, {
+  payload: ThreadStandbySource,
+  success: Schema.Struct({ threadId: ThreadId, projectId: ProjectId }),
   error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
 });
 
@@ -2868,6 +2912,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsThreadHandoffStartRpc,
   WsThreadHandoffCancelRpc,
   WsThreadHandoffAdoptRpc,
+  WsThreadStandbyFindRpc,
+  WsThreadStandbyStatusRpc,
+  WsThreadStandbyContinueRpc,
   WsPeerLinksLinkRpc,
   WsPeerLinksUnlinkRpc,
   WsPeerLinksAnswerRequestRpc,

@@ -71,6 +71,7 @@ import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useSearchableSetting } from "./settingsSearch";
+import { ThreadStandbySetting } from "./ThreadStandbySetting";
 
 // Console log labels for the atom commands.
 const UNLINK_COMMAND_LABEL = "unlink environment";
@@ -173,6 +174,9 @@ export function LinkedEnvironmentsSettings({
           />
         ))
       )}
+      {links.data ? (
+        <ThreadStandbySetting environmentId={environmentId} links={links.data.links} />
+      ) : null}
     </SettingsSection>
   );
 }

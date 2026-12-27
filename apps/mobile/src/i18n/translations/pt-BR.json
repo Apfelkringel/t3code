@@ -4281,6 +4281,15 @@
       }
     ]
   ],
+  "2fa0ce77667e3a83": "Cópias offline",
+  "32b005232bad47a2": "Mantém em uma máquina vinculada uma cópia atual das threads desta máquina e do código delas. Quando esta ficar offline, abra uma thread para continuá-la lá.",
+  "7e7bc58dce32e086": ["Salvo ", ["unit", "select", { "hours": ["há ", ["count"], " h"], "minutes": ["há ", ["count"], " min"], "now": "agora mesmo", "other": ["há ", ["count"], " d"] }], ". O trabalho posterior está apenas na máquina offline."],
+  "180aaf390269d83a": ["Última cópia ", ["unit", "select", { "hours": ["há ", ["count"], " h"], "minutes": ["há ", ["count"], " min"], "now": "agora mesmo", "other": ["há ", ["count"], " d"] }]],
+  "13b27653c3082d7a": [["machine"], " tem uma cópia desta thread"],
+  "96a6eae064901604": ["Continuar em ", ["machine"]],
+  "71381997f258cdcc": "Não foi possível continuar a thread",
+  "ebfd003d9bc42567": [["count", "plural", { "one": [["count"], " thread não foi copiada"], "many": [["count"], " threads não foram copiadas"], "other": [["count"], " threads não foram copiadas"] }], ": ", ["reason"]],
+  "239ce6c6d6e3e381": "Nenhuma thread copiada ainda",
   "435de8cfdaf4f8f6": [["total", "plural", { "one": [["live"], " de ", ["total"], " agente trabalhando"], "other": [["live"], " de ", ["total"], " agentes trabalhando"] }]],
   "fdef871fce25764a": [["count", "plural", { "one": [["count"], " agente concluído"], "other": [["count"], " agentes concluídos"] }]],
   "45fefda8ed839d5d": "Não foi possível sincronizar a thread.",
@@ -7330,6 +7339,7 @@
   "0c6a492b49c4667c": ["Gerenciar ", ["provider"]],
   "bd8c6798c25a4b73": ["Provedores de controle de versão · ", ["environment"]],
   "c73b6841a79e2e6d": ["Oferecer ", ["provider"], " ao adicionar ou publicar um projeto"],
+  "b585750ca136f35d": "Não vinculado",
   "7b43c9e41d7bb5eb": "Nome do novo branch",
   "795d309da3ee9571": "Branch base do worktree",
   "f85f86d550f7586e": "Nome do branch do worktree",

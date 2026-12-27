@@ -30,6 +30,7 @@ import type { useMissingWorkspace } from "./useThreadWorkspace";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
+import { ThreadStandbyCard } from "./ThreadStandbyCard";
 import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { useAppActive } from "../../lib/appState";
@@ -2118,6 +2119,10 @@ function ThreadDetailBody(
                       }
                     >
                       <ThreadHandoffCard thread={props.selectedThread} />
+                      <ThreadStandbyCard
+                        environmentId={props.environmentId}
+                        threadId={props.selectedThread.id}
+                      />
                     </View>
                     <UsageLimitRecoveryCard
                       key={props.selectedThread.latestRun?.runId}

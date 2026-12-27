@@ -190,6 +190,7 @@ import { BackgroundWorkLines } from "./ThreadBackgroundWorkScreen.tsx";
 import { ThreadGuestShareBar, useThreadGuestShare } from "./ThreadGuestShareBar.tsx";
 import { useCanShareWithGuest } from "./ThreadGuestShareScreen.tsx";
 import { ThreadHandoffCard } from "./ThreadHandoffCard.tsx";
+import { ThreadStandbyCard } from "./ThreadStandbyCard.tsx";
 import {
   showThreadHostPressureNote,
   useThreadHostPressureNote,
@@ -1307,6 +1308,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           <MissingWorkspaceCard thread={shell} workspace={missingWorkspace} />
         ) : null}
         {shell ? <ThreadHandoffCard thread={shell} /> : null}
+        <ThreadStandbyCard threadRef={threadRef} />
         {shell ? (
           <UsageLimitRecoveryCard
             key={shell.latestRun?.runId}
