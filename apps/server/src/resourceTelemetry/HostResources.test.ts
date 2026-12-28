@@ -156,6 +156,14 @@ const linuxHost = (
             reads.set(path, index + 1);
             return Effect.succeed(values[Math.min(index, values.length - 1)]!);
           },
+          readDirectory: (path) =>
+            Effect.succeed([
+              ...new Set(
+                Object.keys(files)
+                  .filter((file) => file.startsWith(`${path}/`))
+                  .map((file) => file.slice(path.length + 1).split("/")[0]!),
+              ),
+            ]),
         }),
         Layer.succeed(HostProcess.Platform, "linux"),
         probes.layer,
@@ -248,6 +256,26 @@ describe("HostResources.layer", () => {
       assert.closeTo(snapshot.cpuUtilization ?? Number.NaN, 0.25, 1e-9);
       assert.strictEqual(snapshot.availableMemoryBytes, 2 * GiB);
     }).pipe(Effect.provide(linuxHost(unlimitedCgroup, makeHostProbes({ busy: 0.25 })))),
+  );
+
+  it.effect("reports the hottest CPU sensor and ignores other chips", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* read;
+
+      assert.strictEqual(snapshot.cpuTemperatureCelsius, 90);
+    }).pipe(
+      Effect.provide(
+        linuxHost({
+          ...unlimitedCgroup,
+          "/sys/class/hwmon/hwmon0/name": ["nvme\n"],
+          "/sys/class/hwmon/hwmon0/temp1_input": ["99850\n"],
+          "/sys/class/hwmon/hwmon2/name": ["coretemp\n"],
+          "/sys/class/hwmon/hwmon2/temp1_input": ["87000\n"],
+          "/sys/class/hwmon/hwmon2/temp7_input": ["90000\n"],
+          "/sys/class/hwmon/hwmon2/temp7_crit": ["100000\n"],
+        }),
+      ),
+    ),
   );
 
   it.effect("reports deduplicated local storage disks sorted with symlinked T3 storage first", () =>

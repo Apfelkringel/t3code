@@ -209,6 +209,16 @@ export function ThreadDetailsMachineLoad({
             </span>
           }
         />
+        {snapshot.cpuTemperatureCelsius !== undefined ? (
+          <UsageRow
+            label={gt({ context: "machine load row label" })`Temperature`}
+            fill={percentOf(snapshot.cpuTemperatureCelsius / 100)}
+            tone={null}
+            muted
+            value={`${Math.round(snapshot.cpuTemperatureCelsius)} °C`}
+            tooltip={<span className="text-foreground">{gt`Hottest CPU sensor`}</span>}
+          />
+        ) : null}
         <UsageRow
           label={gt({ context: "machine load row label" })`Memory`}
           fill={

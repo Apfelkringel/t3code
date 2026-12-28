@@ -89,6 +89,10 @@ enum Command {
         version: u32,
         request_id: String,
     },
+    CpuTemperature {
+        version: u32,
+        request_id: String,
+    },
     Shutdown {
         version: u32,
     },
@@ -105,6 +109,7 @@ impl Command {
             | Self::ProcessTable { version, .. }
             | Self::ReadHistory { version, .. }
             | Self::MemoryPressure { version, .. }
+            | Self::CpuTemperature { version, .. }
             | Self::Shutdown { version } => *version,
         }
     }
@@ -127,6 +132,7 @@ struct Capabilities {
     process_tree: bool,
     process_identities: bool,
     process_footprints: bool,
+    cpu_temperature: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -138,6 +144,16 @@ struct MemoryPressureEvent<'a> {
     request_id: &'a str,
     /// macOS `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning, 4 critical.
     level: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CpuTemperatureEvent<'a> {
+    version: u32,
+    #[serde(rename = "type")]
+    event_type: &'static str,
+    request_id: &'a str,
+    celsius: Option<f32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1162,6 +1178,30 @@ fn memory_pressure_level() -> Option<u32> {
     None
 }
 
+// M1 names its CPU clusters "pACC"/"eACC", later Apple chips report only die sensors ("tdie"), and
+// sysinfo labels the Intel SMC keys "CPU Proximity" and "PECI CPU".
+#[cfg(target_os = "macos")]
+fn is_cpu_sensor(label: &str) -> bool {
+    label.contains("tdie") || label.contains("ACC MTR Temp") || label.contains("CPU")
+}
+
+#[cfg(target_os = "macos")]
+fn cpu_temperature(components: &mut sysinfo::Components) -> Option<f32> {
+    components.refresh(true);
+    components
+        .iter()
+        .filter(|component| is_cpu_sensor(component.label()))
+        .filter_map(|component| component.temperature())
+        // An asleep core cluster reads zero or below.
+        .filter(|celsius| celsius.is_finite() && *celsius > 0.0)
+        .reduce(f32::max)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn cpu_temperature(_components: &mut sysinfo::Components) -> Option<f32> {
+    None
+}
+
 fn write_event<T: Serialize>(writer: &mut impl Write, event: &T) -> io::Result<()> {
     serde_json::to_writer(&mut *writer, event)?;
     writer.write_all(b"\n")?;
@@ -1241,12 +1281,14 @@ fn main() -> io::Result<()> {
                 process_tree: true,
                 process_identities: cfg!(target_os = "macos"),
                 process_footprints: cfg!(target_os = "macos"),
+                cpu_temperature: cfg!(target_os = "macos"),
             },
         },
     )?;
 
     let receiver = spawn_input_reader();
     let mut collector = Collector::new();
+    let mut components = sysinfo::Components::new();
     let mut history = HistoryRecorder::default();
     let mut config: Option<CollectorConfig> = None;
     let mut next_sample_at: Option<Instant> = None;
@@ -1425,6 +1467,17 @@ fn main() -> io::Result<()> {
                                 event_type: "memoryPressure",
                                 request_id: &request_id,
                                 level: memory_pressure_level(),
+                            },
+                        )?;
+                    }
+                    Command::CpuTemperature { request_id, .. } => {
+                        write_event(
+                            &mut writer,
+                            &CpuTemperatureEvent {
+                                version: PROTOCOL_VERSION,
+                                event_type: "cpuTemperature",
+                                request_id: &request_id,
+                                celsius: cpu_temperature(&mut components),
                             },
                         )?;
                     }

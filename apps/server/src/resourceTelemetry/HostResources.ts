@@ -369,6 +369,9 @@ function heaviestAgents(
 }
 
 const CGROUP_ROOT = "/sys/fs/cgroup";
+const HWMON_ROOT = "/sys/class/hwmon";
+// Intel, AMD and ARM CPU drivers; other hwmon chips report disks, Wi-Fi or the board.
+const CPU_HWMON_NAME = /^(?:coretemp|k10temp|zenpower|cpu\w*_thermal)$/;
 const MAX_REPORTED_DISKS = 16;
 // Node's default libuv threadpool has 4 workers; cap uncancelable native FS probes at 2 primary
 // (for baseDir + worktreesDir) + 1 optional so stalled mounts never starve pressure checks or `/proc` I/O.
@@ -728,6 +731,28 @@ const make = Effect.fn("makeHostResources")(function* () {
   } | null>(null);
 
   const readFile = (path: string) => fs.readFileString(path).pipe(Effect.orElseSucceed(() => ""));
+
+  const readDirectory = (path: string) =>
+    fs.readDirectory(path).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+
+  const readCpuTemperature = Effect.gen(function* () {
+    if (platform === "darwin") {
+      return yield* nativeTelemetry.cpuTemperature.pipe(Effect.orElseSucceed(() => null));
+    }
+    if (platform !== "linux") return null;
+    let hottest: number | null = null;
+    for (const chip of yield* readDirectory(HWMON_ROOT)) {
+      const directory = `${HWMON_ROOT}/${chip}`;
+      if (!CPU_HWMON_NAME.test((yield* readFile(`${directory}/name`)).trim())) continue;
+      for (const file of yield* readDirectory(directory)) {
+        if (!/^temp\d+_input$/.test(file)) continue;
+        const millidegrees = cgroupNumber(yield* readFile(`${directory}/${file}`), /^(-?\d+)$/m);
+        if (millidegrees === null) continue;
+        hottest = Math.max(hottest ?? -Infinity, millidegrees / 1000);
+      }
+    }
+    return hottest;
+  });
 
   const cgroupRoot = yield* Effect.cached(
     readFile("/proc/self/mountinfo").pipe(Effect.map(cgroup2MountPoint)),
@@ -1387,12 +1412,14 @@ const make = Effect.fn("makeHostResources")(function* () {
         memoryMax - (memoryCurrent - reclaimable),
       );
     }
+    const cpuTemperatureCelsius = yield* readCpuTemperature;
     const { disk, disks } = yield* sampleDisks;
     yield* Ref.set(lastSnapshotCpu, cpu);
     return {
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
       cpuUtilization,
       cpuCount,
+      ...(cpuTemperatureCelsius === null ? {} : { cpuTemperatureCelsius }),
       availableMemoryBytes: Math.min(totalMemoryBytes, Math.max(0, availableMemoryBytes)),
       totalMemoryBytes,
       diskFreeBytes: disk?.free ?? null,
